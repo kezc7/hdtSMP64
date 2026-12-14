@@ -1,0 +1,40 @@
+name: Validate test-suite wiring
+
+on:
+  push:
+    paths:
+      - "CMakeLists.txt"
+      - ".github/workflows/build.yml"
+      - ".github/workflows/validate-build-test-flags.yml"
+  pull_request:
+    paths:
+      - "CMakeLists.txt"
+      - ".github/workflows/build.yml"
+      - ".github/workflows/validate-build-test-flags.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Check BUILD_*_TESTS options
+        shell: bash
+        run: |
+          set -euo pipefail
+          options=$(grep -oE 'option\(BUILD_[A-Z0-9_]*_TESTS' CMakeLists.txt | sed 's/option(//' | sort -u)
+          test -n "$options"
+
+          for option in $options; do
+            if grep -q -- "-D${option}=ON" .github/workflows/build.yml; then
+              continue
+            fi
+            echo "${option} is not enabled in build.yml" >&2
+            exit 1
+          done

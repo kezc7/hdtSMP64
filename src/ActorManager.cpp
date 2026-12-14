@@ -1,5 +1,7 @@
 
 #include "ActorManager.h"
+#include "PluginInterfaceImpl.h"
+#include "Profiling.h"
 #include "WeatherManager.h"
 #include "dhdtOverrideManager.h"
 #include "hdtDefaultBBP.h"
@@ -16,10 +18,10 @@ namespace hdt
 	typedef RE::NiStream* (*_NiStream_constructor)(RE::NiStream*);
 	typedef RE::NiStream* (*_NiStream_deconstructor)(RE::NiStream*);
 
-	REL::Relocation<_Actor_CalculateLOS> Actor_CalculateLOS{ REL::VariantID(36754, 37770, 0x0605B10) };          // 0x5FD2C0
-	REL::Relocation<_TESNPC_GetFaceGeomPath> TESNPC_GetFaceGeomPath{ REL::VariantID(24222, 24726, 0x0372B30) };  // 0x363210
-	REL::Relocation<_NiStream_constructor> NiStream_constructor{ REL::VariantID(68971, 70324, 0x0C9EC40) };      // 0xC59690
-	REL::Relocation<_NiStream_deconstructor> NiStream_deconstructor{ REL::VariantID(68972, 70325, 0x0C9EEA0) };  // 0xC598F0
+	REL::Relocation<_Actor_CalculateLOS> Actor_CalculateLOS{ RELOCATION_ID(36754, 37770) };          // SE 0x5FD2C0, VR id-mapped
+	REL::Relocation<_TESNPC_GetFaceGeomPath> TESNPC_GetFaceGeomPath{ RELOCATION_ID(24222, 24726) };  // SE 0x363210, VR id-mapped
+	REL::Relocation<_NiStream_constructor> NiStream_constructor{ RELOCATION_ID(68971, 70324) };      // SE 0xC59690, VR id-mapped
+	REL::Relocation<_NiStream_deconstructor> NiStream_deconstructor{ RELOCATION_ID(68972, 70325) };  // SE 0xC598F0, VR id-mapped
 
 	static bool IsHair(RE::TESBoundObject* a_ref)
 	{
@@ -112,7 +114,54 @@ namespace hdt
 			}
 		}
 
-		return findNode(skeleton, shouldFix ? "NPC Root [Root]" : "NPC");
+		return findNode(skeleton, shouldFix ? kNpcRootNodeName : "NPC");
+	}
+
+	namespace
+	{
+		class SkyrimMeshClaimContext : public IMeshClaimContext
+		{
+		public:
+			SkyrimMeshClaimContext(MeshKind a_kind, RE::NiNode* a_skeleton, RE::NiAVObject* a_model, const char* a_physicsFile, const std::unordered_map<RE::BSFixedString, RE::BSFixedString>& a_renameMap) :
+				m_kind(a_kind),
+				m_skeleton(a_skeleton),
+				m_model(a_model),
+				m_physicsFile(a_physicsFile),
+				m_renameMap(a_renameMap)
+			{}
+
+			virtual MeshKind getKind() const override { return m_kind; }
+			virtual const char* getPhysicsFile() const override { return m_physicsFile; }
+			virtual RE::NiNode* getSkeleton() const override { return m_skeleton; }
+			virtual RE::NiAVObject* getModel() const override { return m_model; }
+
+			virtual RE::Actor* getActor() const override
+			{
+				if (!m_skeleton) {
+					return nullptr;
+				}
+
+				RE::TESObjectREFR* owner = m_skeleton->GetUserData();
+				return owner ? owner->As<RE::Actor>() : nullptr;
+			}
+
+			virtual const char* getMergedBoneName(const char* a_originalName) const override
+			{
+				if (!a_originalName) {
+					return nullptr;
+				}
+
+				const auto iter = m_renameMap.find(RE::BSFixedString(a_originalName));
+				return iter != m_renameMap.end() ? iter->second.c_str() : nullptr;
+			}
+
+		private:
+			MeshKind m_kind;
+			RE::NiNode* m_skeleton;
+			RE::NiAVObject* m_model;
+			const char* m_physicsFile;
+			const std::unordered_map<RE::BSFixedString, RE::BSFixedString>& m_renameMap;
+		};
 	}
 
 	ActorManager::ActorManager()
@@ -145,6 +194,11 @@ namespace hdt
 
 		auto& skeleton = getSkeletonData(e->skeleton);
 		if (e->hasAttached) {
+			if (skeleton.getArmors().empty()) {
+				logger::trace("ArmorAttachEvent with hasAttached but no armor record - skipping.");
+				return RE::BSEventNotifyControl::kContinue;
+			}
+
 			// Check override data for current armoraddon
 			if (e->skeleton->GetUserData()) {
 				auto actor_formID = e->skeleton->GetUserData()->formID;
@@ -217,6 +271,8 @@ namespace hdt
 
 		std::lock_guard<decltype(m_lock)> l(m_lock);
 
+		HDT_ZONE("hdtSMP64::ActorManagerFrame");
+
 		fixArmorNameMaps();
 
 		setSkeletonsActive(true);
@@ -226,6 +282,10 @@ namespace hdt
 
 	RE::BSEventNotifyControl ActorManager::ProcessEvent(const Events::ShutdownEvent*, RE::BSTEventSource<Events::ShutdownEvent>*)
 	{
+		if (!m_shutdown) {
+			g_pluginInterface.onShutdown();
+		}
+
 		m_shutdown = true;
 		std::lock_guard<decltype(m_lock)> l(m_lock);
 
@@ -412,15 +472,15 @@ namespace hdt
 		for (auto& headPart : head.headParts) {
 			// Only FSMP-driven physics hair gets re-skinned in a way that escapes the invisibility shader;
 			// static face parts are left to the game. Skip parts with no live geometry.
-			if (!headPart.m_hasDynamicPhysics || !headPart.headPart)
+			if (!headPart.headPart || (!headPart.m_hasDynamicPhysics && !headPart.hiddenForInvisibility))
 				continue;
 
-			// Already in the desired state: don't rewrite the flag (and never touch a part we didn't hide).
-			if (hide == headPart.hiddenForInvisibility)
+			const bool wantHidden = hide && headPart.m_hasDynamicPhysics;
+			if (wantHidden == headPart.hiddenForInvisibility)
 				continue;
 
-			headPart.headPart->SetAppCulled(hide);
-			headPart.hiddenForInvisibility = hide;
+			headPart.headPart->SetAppCulled(wantHidden);
+			headPart.hiddenForInvisibility = wantHidden;
 		}
 	}
 
@@ -675,6 +735,15 @@ namespace hdt
 		}
 		m_physics = nullptr;
 		m_hasDynamicPhysics = false;
+		releaseClaim();
+	}
+
+	void ActorManager::PhysicsItem::releaseClaim()
+	{
+		if (m_claim) {
+			m_claim->release();
+			m_claim.reset();
+		}
 	}
 
 	ActorManager::ItemState ActorManager::PhysicsItem::state() const
@@ -700,6 +769,27 @@ namespace hdt
 	{
 		if (m_physics)
 			m_physics->m_windFactor = a_windFactor;
+	}
+
+	RE::BSTSmartPointer<SkyrimSystem> ActorManager::PhysicsItem::createSystem(MeshKind kind, RE::NiNode* skeleton, RE::NiAVObject* model, std::unordered_map<RE::BSFixedString, RE::BSFixedString>&& renameMap, SkyrimSystem* oldSystem)
+	{
+		releaseClaim();
+
+		if (physicsFile.first.empty()) {
+			return nullptr;
+		}
+
+		if (skeleton) {
+			const SkyrimMeshClaimContext context(kind, skeleton, model, physicsFile.first.c_str(), renameMap);
+			const auto* ref = skeleton->GetUserData();
+			if (auto claim = ExternalOwnerRegistry::instance().tryClaim(context, ref ? ref->GetFormID() : 0)) {
+				logger::info("External mesh owner {} took over physics file {}.", claim->ownerName(), physicsFile.first.c_str());
+				m_claim = std::move(claim);
+				return nullptr;
+			}
+		}
+
+		return SkyrimSystemCreator().createOrUpdateSystem(skeleton, model, &physicsFile, std::move(renameMap), oldSystem);
 	}
 
 	std::vector<ActorManager::Skeleton>& ActorManager::getSkeletons()
@@ -941,6 +1031,11 @@ namespace hdt
 	{
 		if (armors.size() == 0 || armors.back().hasPhysics()) {
 			logger::trace("Not attaching armor - no record or physics already exists");
+			return;
+		}
+		if (!attachedNode) {
+			logger::trace("Not attaching armor - attached node is null");
+			return;
 		}
 
 		Armor& armor = armors.back();
@@ -956,7 +1051,7 @@ namespace hdt
 		if (!isFirstPersonSkeleton(skeleton.get())) {
 			// FIXME we probably could simplify this by using findNode as surely we don't attach Armors to lurkers skeleton?
 			auto renameMap = armor.renameMap;
-			auto system = SkyrimSystemCreator().createOrUpdateSystem(getNpcNode(skeleton.get()), attachedNode, &armor.physicsFile, std::move(renameMap), nullptr);
+			auto system = armor.createSystem(MeshKind::Armor, getNpcNode(skeleton.get()), attachedNode, std::move(renameMap), nullptr);
 			if (system) {
 				armor.setPhysics(system, isActive);
 				hasPhysics = true;
@@ -1109,8 +1204,7 @@ namespace hdt
 
 	bool ActorManager::Skeleton::isPlayerCharacter() const
 	{
-		constexpr uint32_t playerFormID = 0x14;
-		return skeletonOwner.get() == RE::PlayerCharacter::GetSingleton() || (skeleton->GetUserData() && skeleton->GetUserData()->formID == playerFormID);
+		return skeletonOwner.get() == RE::PlayerCharacter::GetSingleton() || (skeleton->GetUserData() && skeleton->GetUserData()->formID == kPlayerFormID);
 	}
 
 	bool ActorManager::Skeleton::isInPlayerView()
@@ -1164,7 +1258,7 @@ namespace hdt
 	{
 		if (npc) {
 			// This works for lurker skeletons.
-			auto rootNode = findNode(npc.get(), "NPC Root [Root]");
+			auto rootNode = findNode(npc.get(), kNpcRootNodeName);
 			if (rootNode) {
 				return std::optional<RE::NiPoint3>(rootNode->world.translate);
 			}
@@ -1229,7 +1323,7 @@ namespace hdt
 			i.clearPhysics();
 			if (!isFirstPersonSkeleton(skeleton.get())) {
 				auto renameMap = i.renameMap;
-				auto system = SkyrimSystemCreator().createOrUpdateSystem(npc.get(), i.armorWorn.get(), &i.physicsFile, std::move(renameMap), nullptr);
+				auto system = i.createSystem(MeshKind::Armor, npc.get(), i.armorWorn.get(), std::move(renameMap), nullptr);
 				if (system) {
 					i.setPhysics(system, isActive);
 					hasPhysics = true;
@@ -1242,7 +1336,7 @@ namespace hdt
 	// Reload meshes without entirely wiping their physics
 	void ActorManager::Skeleton::softReloadMeshes()
 	{
-		auto reloadPhysicsItem = [&](auto& item, RE::NiAVObject* model, const auto& renameMapSrc, bool itemActive) {
+		auto reloadPhysicsItem = [&](auto& item, RE::NiAVObject* model, const auto& renameMapSrc, bool itemActive, MeshKind kind) {
 			RE::BSTSmartPointer<SkyrimSystem> oldSystem = item.m_physics;
 			item.clearPhysics();
 
@@ -1251,7 +1345,7 @@ namespace hdt
 			}
 
 			auto renameMap = renameMapSrc;
-			auto system = SkyrimSystemCreator().createOrUpdateSystem(npc.get(), model, &item.physicsFile, std::move(renameMap), nullptr);
+			auto system = item.createSystem(kind, npc.get(), model, std::move(renameMap), nullptr);
 
 			if (system) {
 				system->block_resetting = true;
@@ -1266,7 +1360,7 @@ namespace hdt
 		};
 
 		for (auto& armor : armors) {
-			reloadPhysicsItem(armor, armor.armorWorn.get(), armor.renameMap, isActive);
+			reloadPhysicsItem(armor, armor.armorWorn.get(), armor.renameMap, isActive, MeshKind::Armor);
 		}
 
 		if (isFirstPersonSkeleton(skeleton.get()) || !head.headNode) {
@@ -1287,7 +1381,7 @@ namespace hdt
 				continue;
 			}
 
-			reloadPhysicsItem(headPart, head.headNode.get(), head.renameMap, isActive && head.isActive);
+			reloadPhysicsItem(headPart, head.headNode.get(), head.renameMap, isActive && head.isActive, MeshKind::HeadPart);
 		}
 	}
 
@@ -1329,10 +1423,10 @@ namespace hdt
 			logger::debug("Try create system for headpart {} physics file {}.", headPart.headPart->name, headPart.physicsFile.first.c_str());
 			physicsDupes.insert(headPart.physicsFile.first);
 			auto renameMap = this->head.renameMap;
-			auto system = SkyrimSystemCreator().createOrUpdateSystem(npc.get(), this->head.headNode.get(), &headPart.physicsFile, std::move(renameMap), nullptr);
+			auto system = headPart.createSystem(MeshKind::HeadPart, npc.get(), this->head.headNode.get(), std::move(renameMap), nullptr);
 			if (system) {
 				logger::debug("Success.");
-				headPart.setPhysics(system, isActive);
+				headPart.setPhysics(system, isActive && head.isActive);
 				hasPhysics = true;
 			}
 		}

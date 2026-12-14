@@ -60,12 +60,14 @@ out/build/vs2022-windows-ae-1170/plugins/SKSE/Plugins/hdtsmp64.pdb
 
 The `plugins/SKSE/Plugins/` copy is the deployment-shaped output used by the CI artifact. `CompiledPluginsPath` defaults to this build-local directory, so no extra shell variable is required. It can still be overridden for a local game installation or CI.
 
+The same build also produces `plugins/settle/Release/Settle.dll` and its PDB. The companion shares the selected runtime libraries and CPU variant with FSMP; its furniture handling is inactive in VR. `cmake --install` includes both plugins and Settle's INI/example files.
+
 ## Tests
 
-The normal CI configuration builds the validator tests. To enable them locally, configure with:
+The normal CI configuration builds four standalone test suites, including the clothing discontinuity guard. To enable them locally, configure with:
 
 ```powershell
-cmake --preset vs2022-windows-ae-1170 -DBUILD_VALIDATOR_TESTS=ON -DBUILD_PATTERN_TESTS=ON -DBUILD_CONFIG_TESTS=ON
+cmake --preset vs2022-windows-ae-1170 -DBUILD_VALIDATOR_TESTS=ON -DBUILD_PATTERN_TESTS=ON -DBUILD_CONFIG_TESTS=ON -DBUILD_PHYSICS_TESTS=ON
 cmake --build --preset windows-ae-1170-release
 ctest --test-dir out/build/vs2022-windows-ae-1170 -C Release --output-on-failure
 ```
@@ -77,3 +79,17 @@ Alternatively, `scripts/build.ps1` performs the tool checks, configures the AE p
 ```
 
 Use `-VcpkgRoot D:\tools\vcpkg` when the vcpkg installation is not exposed through `VCPKG_ROOT`.
+
+## CPU variants and MO2 packaging
+
+The multi-runtime presets build SE, AE and VR support into each DLL. Configure `vs2022-windows`, `vs2022-windows-avx`, `vs2022-windows-avx2` and `vs2022-windows-avx512`, then use the matching build presets `noavx-release`, `avx-release`, `avx2-release` and `avx512-release`. Each preset selects the corresponding vcpkg triplet as well as the plugin's instruction set.
+
+Run CTest with `-C Release` for each variant supported by the host CPU. Build AVX-512 tests but do not run them on a host without AVX-512 support.
+
+After all four builds succeed:
+
+```powershell
+.\scripts\package-mo2.ps1
+```
+
+The script writes an MO2 FOMOD ZIP and the matching source ZIP under `out/packages/`. The installer selects exactly one CPU variant and includes its PDB, shipped configuration, presets, menu assets and licenses. It is an overlay for the base FSMP installation, not a replacement for its scripts and physics assets. See [clothing-recovery.md](clothing-recovery.md) for installation and runtime checks.

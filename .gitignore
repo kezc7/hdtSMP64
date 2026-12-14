@@ -424,3 +424,10 @@ FodyWeavers.xsd
 /build
 /out
 CMakeUserPresets.json
+
+# Project-local reports and crash/debug output
+/artifacts/
+/coverage/
+/crash-dumps/
+*.dmp
+*.mdmp

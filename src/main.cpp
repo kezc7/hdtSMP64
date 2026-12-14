@@ -1,12 +1,15 @@
 #include "ActorManager.h"
+#include "EventDebugLogger.h"
 #include "Events.h"
 #include "Hooks.h"
 #include "PluginInterfaceImpl.h"
+#include "Profiling.h"
 #include "SMPDebug.h"
 #include "UI/FSMPMenu.h"
 #include "Validator/hdtAssetValidator.h"
 #include "WeatherManager.h"
 #include "config.h"
+#include "dhdtFile.h"
 #include "dhdtOverrideManager.h"
 #include "dhdtPapyrusFunctions.h"
 #include "hdtSkyrimPhysicsWorld.h"
@@ -97,7 +100,7 @@ void DumpNodeChildren(RE::NiAVObject* node)
 					RE::NiNode* childNode = object->AsNode();
 					RE::BSGeometry* geometry = object->AsGeometry();
 					if (geometry) {
-						logger::info(
+						dumpLine(
 							"{} {} [{:.2f}, {:.2f}, {:.2f}] - Geometry",
 							object->GetRTTI()->name,
 							object->name,
@@ -108,7 +111,7 @@ void DumpNodeChildren(RE::NiAVObject* node)
 						if (geometry->GetGeometryRuntimeData().skinInstance && geometry->GetGeometryRuntimeData().skinInstance->skinData) {
 							for (uint32_t boneIdx = 0; boneIdx < geometry->GetGeometryRuntimeData().skinInstance->skinData->GetBoneCount(); boneIdx++) {
 								auto bone = geometry->GetGeometryRuntimeData().skinInstance->bones[boneIdx];
-								logger::info(
+								dumpLine(
 									"Bone {} - {} {} [{:.2f}, {:.2f}, {:.2f}]",
 									boneIdx,
 									bone->GetRTTI()->name,
@@ -145,7 +148,7 @@ void DumpNodeChildren(RE::NiAVObject* node)
 									}
 								}
 
-								logger::info(
+								dumpLine(
 									"Flags - {:08X}",
 									lightingShader->flags.underlying());
 							}
@@ -153,7 +156,7 @@ void DumpNodeChildren(RE::NiAVObject* node)
 					} else if (childNode) {
 						DumpNodeChildren(childNode);
 					} else {
-						logger::info(
+						dumpLine(
 							"{} {} [{:.2f}, {:.2f}, {:.2f}]",
 							object->GetRTTI()->name,
 							object->name,
@@ -291,7 +294,7 @@ void SMPDebug_PrintDetailed(bool includeItems)
 			for (auto armor : skeleton.getArmors()) {
 				hdt::smpEcho(
 					"[HDT-SMP] -- tracked armor addon %s, %s",
-					armor.armorWorn->name.c_str(),
+					armor.armorWorn ? armor.armorWorn->name.c_str() : "<null>",
 					armor.state() != hdt::ActorManager::ItemState::e_NoPhysics ? armor.state() == hdt::ActorManager::ItemState::e_Active ? "has active physics system" : "has inactive physics system" : "has no physics system");
 
 				if (armor.state() != hdt::ActorManager::ItemState::e_NoPhysics) {
@@ -651,24 +654,61 @@ void MessageHandler(SKSE::MessagingInterface::Message* a_msg)
 		break;
 	case SKSE::MessagingInterface::kSaveGame:
 		{
-			auto data = hdt::Override::OverrideManager::GetSingleton()->Serialize();
-			if (!data.str().empty()) {
-				std::string save_name = reinterpret_cast<char*>(a_msg->data);
-				std::ofstream ofs("Data/SKSE/Plugins/hdtOverrideSaves/" + save_name + ".dhdt", std::ios::out);
-				if (ofs && ofs.is_open()) {
-					ofs << data.str();
-				}
+			// Scripts change DynamicHDT's state on their own threads while holding the ActorManager mutex, so the save
+			// reads that state while holding the same mutex.
+			auto guard = hdt::ActorManager::instance()->lockGuard();
+
+			// Without DynamicHDT's script installed, its overrides were never loaded, so an empty state here does not
+			// mean the player removed them: keep this save's side file instead of deleting it.
+			const auto overrideManager = hdt::Override::OverrideManager::GetSingleton();
+			if (!overrideManager->isActive())
+				break;
+
+			const auto fileName = hdt::dhdt::sideFileName(static_cast<const char*>(a_msg->data), a_msg->dataLen, false);
+			if (!fileName) {
+				logger::warn("[DynamicHDT] The save's name is not a plain file name: DynamicHDT state not saved.");
+				break;
 			}
+
+			std::string error;
+			switch (hdt::dhdt::saveSideFile(std::string(hdt::dhdt::kSaveFolder), *fileName, overrideManager->Serialize().str(), error)) {
+			case hdt::dhdt::SideFileWrite::Written:
+				logger::info("[DynamicHDT] State saved to {}.", *fileName);
+				break;
+			case hdt::dhdt::SideFileWrite::Removed:
+				logger::info("[DynamicHDT] No state left: {} removed.", *fileName);
+				break;
+			case hdt::dhdt::SideFileWrite::Untouched:
+				break;
+			case hdt::dhdt::SideFileWrite::Failed:
+				logger::error("[DynamicHDT] State not saved to {}: {}", *fileName, error);
+				break;
+			}
+		}
+		break;
+	case SKSE::MessagingInterface::kNewGame:
+		{
+			auto guard = hdt::ActorManager::instance()->lockGuard();
+			hdt::Override::OverrideManager::GetSingleton()->clearState();
 		}
 		break;
 	case SKSE::MessagingInterface::kPreLoadGame:
 		{
 			Events::LoadGuard::PreLoadGame();
 
-			std::string save_name = reinterpret_cast<char*>(a_msg->data);
-			save_name = save_name.substr(0, save_name.find_last_of("."));
+			// The loaded game starts from no DynamicHDT state, whatever the previous game had and whether or not this
+			// save has a side file. Only the ActorManager mutex is held: Deserialize rebuilds physics, which takes the
+			// simulation mutex itself.
+			auto guard = hdt::ActorManager::instance()->lockGuard();
+			hdt::Override::OverrideManager::GetSingleton()->clearState();
 
-			std::ifstream ifs("Data/SKSE/Plugins/hdtOverrideSaves/" + save_name + ".dhdt", std::ios::in);
+			const auto fileName = hdt::dhdt::sideFileName(static_cast<const char*>(a_msg->data), a_msg->dataLen, true);
+			if (!fileName) {
+				logger::warn("[DynamicHDT] The save's name is not a plain file name: no DynamicHDT state loaded.");
+				break;
+			}
+
+			std::ifstream ifs(std::string(hdt::dhdt::kSaveFolder) + *fileName, std::ios::in);
 			if (ifs && ifs.is_open()) {
 				std::stringstream data;
 				data << ifs.rdbuf();
@@ -741,6 +781,7 @@ extern "C" DLLEXPORT bool SKSEAPI SKSEPlugin_Load(const SKSE::LoadInterface* a_s
 	SKSE::Init(a_skse);
 
 	InitializeLog();
+	static hdt::EventDebugLogger eventDebugLogger;
 
 	if constexpr (Plugin::BUILD_INFO.empty()) {
 		logger::critical("{} v{} ({})"sv, Plugin::NAME, Plugin::VERSION.string(), Plugin::AVX_VARIANT);
@@ -750,6 +791,8 @@ extern "C" DLLEXPORT bool SKSEAPI SKSEPlugin_Load(const SKSE::LoadInterface* a_s
 
 	hdt::loadConfig();
 	hdt::logConfig();
+
+	HDT_APP_INFO("hdtSMP64");
 
 	const auto messaging = SKSE::GetMessagingInterface();
 	if (!messaging->RegisterListener("SKSE", MessageHandler)) {
@@ -769,6 +812,8 @@ extern "C" DLLEXPORT bool SKSEAPI SKSEPlugin_Load(const SKSE::LoadInterface* a_s
 
 	//
 	Events::Sources::ArmorAttachEventSource::GetSingleton()->AddEventSink(hdt::ActorManager::instance());
+	Events::Sources::ArmorAttachEventSource::GetSingleton()->AddEventSink(
+		static_cast<RE::BSTEventSink<Events::ArmorAttachEvent>*>(&eventDebugLogger));
 
 	//
 	Events::Sources::ArmorDetachEventSource::GetSingleton()->AddEventSink(hdt::ActorManager::instance());
@@ -778,6 +823,11 @@ extern "C" DLLEXPORT bool SKSEAPI SKSEPlugin_Load(const SKSE::LoadInterface* a_s
 
 	//
 	Events::Sources::SkinAllHeadGeometryEventSource::GetSingleton()->AddEventSink(hdt::ActorManager::instance());
+
+	RE::ScriptEventSourceHolder::GetSingleton()->AddEventSink(
+		static_cast<RE::BSTEventSink<RE::TESCellAttachDetachEvent>*>(&eventDebugLogger));
+	RE::ScriptEventSourceHolder::GetSingleton()->AddEventSink(
+		static_cast<RE::BSTEventSink<RE::TESMoveAttachDetachEvent>*>(&eventDebugLogger));
 
 	//
 	SKSE::GetCameraEventSource()->AddEventSink(hdt::SkyrimPhysicsWorld::get());
@@ -802,7 +852,7 @@ extern "C" DLLEXPORT bool SKSEAPI SKSEPlugin_Load(const SKSE::LoadInterface* a_s
 
 		unusedCommand->functionName = "SMPDebug";
 		unusedCommand->shortName = "smp";
-		unusedCommand->helpString = "smp <help|reset|report [gear] [warnings]>";
+		unusedCommand->helpString = "smp <help|reset|dumptree|detail|list|profile|on|off|QueryOverride|report>";
 		unusedCommand->referenceFunction = 0;
 		unusedCommand->numParams = 3;
 		unusedCommand->params = params;

@@ -12,6 +12,7 @@
 
 #include <doctest/doctest.h>
 
+#include <exception>
 #include <set>
 #include <string>
 
@@ -185,4 +186,41 @@ TEST_CASE("a dispatch loop truncates on a duplicate <bone> that is not skipped")
 
 	CHECK(leakedShape);
 	CHECK(!constraintReached);
+}
+
+TEST_CASE("numeric readers accept the runtime XML grammar")
+{
+	const std::string xml = "<root><float> +1,5 </float><hex>0x10</hex><octal>010</octal></root>";
+	auto reader = makeReader(xml);
+
+	reader.nextStartElement();
+	reader.nextStartElement();
+	CHECK(reader.readFloat() == doctest::Approx(1.5f));
+	reader.nextStartElement();
+	CHECK(reader.readInt() == 16);
+	reader.nextStartElement();
+	CHECK(reader.readInt() == 8);
+}
+
+TEST_CASE("reader conversion errors use std::exception")
+{
+	const std::string xml = "<root><float>not-a-number</float></root>";
+	auto reader = makeReader(xml);
+
+	reader.nextStartElement();
+	reader.nextStartElement();
+	CHECK_THROWS_AS(reader.readFloat(), std::exception);
+}
+
+TEST_CASE("readTransform skips unknown children")
+{
+	const std::string xml =
+		"<transform><unknown><value>1</value></unknown><origin x=\"1\" y=\"2\" z=\"3\"/></transform>";
+	auto reader = makeReader(xml);
+
+	reader.nextStartElement();
+	const auto transform = reader.readTransform();
+	CHECK(transform.getOrigin().x() == doctest::Approx(1.0f));
+	CHECK(transform.getOrigin().y() == doctest::Approx(2.0f));
+	CHECK(transform.getOrigin().z() == doctest::Approx(3.0f));
 }

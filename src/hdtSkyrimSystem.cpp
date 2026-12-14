@@ -1,11 +1,15 @@
 #include "hdtSkyrimSystem.h"
+#include "hdtSeatHug.h"
 #include "hdtSkinnedMesh/hdtSkinnedMeshShape.h"
 
 #include "HavokUtils.h"
 #include "Patterns/hdtPatternLibrary.h"
 #include "Patterns/hdtXmlPatternExpander.h"
+#include "PluginInterfaceImpl.h"
 #include "XmlReader.h"
 #include "hdtSkyrimPhysicsWorld.h"
+
+#include <exception>
 
 // F16C isn't supported on super old processors. AVX2+ (AVX processors can have it, but not guaranteed)
 #if defined(__AVX2__) || defined(__AVX512F__)
@@ -45,6 +49,8 @@ static void __float32(float* __restrict out, const uint16_t in)
 namespace hdt
 {
 	static constexpr float PI = 3.1415926535897932384626433832795f;
+	static constexpr float kMinFrameRotationRad = 1e-6f;
+	static constexpr float kMinFrameTranslationSq = 1e-8f;  // squared game units
 
 	btEmptyShape SkyrimSystemCreator::BoneTemplate::emptyShape[1];
 
@@ -94,6 +100,7 @@ namespace hdt
 			newRoot = newRoot->parent;
 		}
 
+		const bool fresh = !m_initialized || m_oldRoot != newRoot;
 		if (m_oldRoot != newRoot) {
 			timeStep = RESET_PHYSICS;
 		}
@@ -103,57 +110,174 @@ namespace hdt
 			m_initialized = true;
 		}
 
+		timeStep = dampRootRotation(timeStep);
+
 		if (timeStep <= RESET_PHYSICS) {
 			if (!this->block_resetting) {
 				updateTransformUpDown(m_skeleton.get(), true);
 			}
 
 			m_lastRootRotation = convertNi(m_skeleton->world.rotate);
-		} else if (m_skeleton->parent == RE::PlayerCharacter::GetSingleton()->Get3D2()) {
-			if (SkyrimPhysicsWorld::get()->m_resetPc > 0) {
-				timeStep = RESET_PHYSICS;
-				updateTransformUpDown(m_skeleton.get(), true);
-				m_lastRootRotation = convertNi(m_skeleton->world.rotate);
-			} else if (!RE::PlayerCamera::GetSingleton()->GetRuntimeData2().isWeapSheathed || RE::PlayerCamera::GetSingleton()->currentState->id == RE::CameraState::kFirstPerson)  // isWeaponSheathed or potentially isCameraFree || cameraState is first person
-			{
-				m_lastRootRotation = convertNi(m_skeleton->world.rotate);
-			} else {
-				btQuaternion newRot = convertNi(m_skeleton->world.rotate);
-				btVector3 rotAxis;
-				float rotAngle;
-				btTransformUtil::calculateDiffAxisAngleQuaternion(m_lastRootRotation, newRot, rotAxis, rotAngle);
+		}
 
-				if (SkyrimPhysicsWorld::get()->m_clampRotations) {
-					float limit = SkyrimPhysicsWorld::get()->m_rotationSpeedLimit * timeStep;
+		if (timeStep > RESET_PHYSICS && !block_resetting)
+			timeStep = absorbDiscontinuity(timeStep);
+		else
+			m_discontinuityGuard.restart(rootTransform());
 
-					if (rotAngle < -limit || rotAngle > limit) {
-						rotAngle = btClamped(rotAngle, -limit, limit);
-						btQuaternion clampedRot(rotAxis, rotAngle);
-						m_lastRootRotation = clampedRot * m_lastRootRotation;
-						m_skeleton->world.rotate = convertBt(m_lastRootRotation);
+		if (fresh && SkyrimPhysicsWorld::get()->m_discontinuity.enabled)
+			m_discontinuityGuard.settle();
 
-						const auto& children = m_skeleton->GetChildren();
-						for (uint16_t i = 0; i < children.size(); ++i) {
-							auto node = castNiNode(children[i].get());
-							if (node) {
-								updateTransformUpDown(node, true);
-							}
+		m_oldRoot = hdt::make_nismart(newRoot);
+		return timeStep;
+	}
+
+	float SkyrimSystem::dampRootRotation(float timeStep)
+	{
+		if (timeStep <= RESET_PHYSICS || m_skeleton->parent != RE::PlayerCharacter::GetSingleton()->Get3D2()) {
+			return timeStep;
+		}
+
+		if (SkyrimPhysicsWorld::get()->m_resetPc > 0) {
+			timeStep = RESET_PHYSICS;
+		} else if (!RE::PlayerCamera::GetSingleton()->GetRuntimeData2().isWeapSheathed || RE::PlayerCamera::GetSingleton()->currentState->id == RE::CameraState::kFirstPerson)  // isWeaponSheathed or potentially isCameraFree || cameraState is first person
+		{
+			m_lastRootRotation = convertNi(m_skeleton->world.rotate);
+		} else {
+			btQuaternion newRot = convertNi(m_skeleton->world.rotate);
+			btVector3 rotAxis;
+			float rotAngle;
+			btTransformUtil::calculateDiffAxisAngleQuaternion(m_lastRootRotation, newRot, rotAxis, rotAngle);
+
+			if (SkyrimPhysicsWorld::get()->m_clampRotations) {
+				float limit = SkyrimPhysicsWorld::get()->m_rotationSpeedLimit * timeStep;
+
+				if (rotAngle < -limit || rotAngle > limit) {
+					rotAngle = btClamped(rotAngle, -limit, limit);
+					btQuaternion clampedRot(rotAxis, rotAngle);
+					m_lastRootRotation = clampedRot * m_lastRootRotation;
+					m_skeleton->world.rotate = convertBt(m_lastRootRotation);
+
+					const auto& children = m_skeleton->GetChildren();
+					for (uint16_t i = 0; i < children.size(); ++i) {
+						auto node = castNiNode(children[i].get());
+						if (node) {
+							updateTransformUpDown(node, true);
 						}
 					}
-				} else if (SkyrimPhysicsWorld::get()->m_unclampedResets) {
-					float limit = SkyrimPhysicsWorld::get()->m_unclampedResetAngle * timeStep;
+				}
+			} else if (SkyrimPhysicsWorld::get()->m_unclampedResets) {
+				float limit = SkyrimPhysicsWorld::get()->m_unclampedResetAngle * timeStep;
 
-					if (rotAngle < -limit || rotAngle > limit) {
-						timeStep = RESET_PHYSICS;
-						updateTransformUpDown(m_skeleton.get(), true);
-						m_lastRootRotation = convertNi(m_skeleton->world.rotate);
-					}
+				if (rotAngle < -limit || rotAngle > limit) {
+					timeStep = RESET_PHYSICS;
 				}
 			}
 		}
 
-		m_oldRoot = hdt::make_nismart(newRoot);
 		return timeStep;
+	}
+
+	PlayerSkyrimSystem::PlayerSkyrimSystem(RE::NiNode* skeleton) :
+		SkyrimSystem(skeleton)
+	{
+	}
+
+	float PlayerSkyrimSystem::dampRootRotation(float timeStep)
+	{
+		if (!g_pluginInterface.isPlayerBodyCameraDriven()) {
+			if (m_localSpaceActive) {
+				// Don't turn the snap back to the native pose into velocity.
+				m_localSpaceActive = false;
+				m_localSpaceRef = nullptr;
+				return RESET_PHYSICS;
+			}
+			return SkyrimSystem::dampRootRotation(timeStep);
+		}
+
+		if (!m_localSpaceActive || timeStep <= RESET_PHYSICS || SkyrimPhysicsWorld::get()->m_resetPc > 0) {
+			// Snap on engage/reset (including the first-to-third person switch) instead of cancelling a partial delta.
+			m_localSpaceActive = true;
+			m_localSpaceRef = nullptr;  // re-resolve in case the skeleton was rebuilt
+			timeStep = RESET_PHYSICS;
+		}
+
+		if (!m_localSpaceRef) {
+			auto ref = findNode(m_skeleton.get(), kNpcRootNodeName);
+			m_localSpaceRef = hdt::make_nismart(ref ? ref : m_skeleton.get());
+		}
+
+		const btQuaternion rotation = convertNi(m_localSpaceRef->world.rotate);
+		const btVector3 position = convertNi(m_localSpaceRef->world.translate);
+
+		if (timeStep > RESET_PHYSICS) {
+			// Move every rigid body along with the reference bone's frame delta: only
+			// animation-relative bone motion reaches the solver.
+			const btQuaternion deltaRotation = rotation * m_localSpaceRotation.inverse();
+			const btVector3 deltaPosition = position - m_localSpacePosition;
+
+			if (deltaRotation.getAngleShortestPath() > kMinFrameRotationRad || deltaPosition.length2() > kMinFrameTranslationSq) {
+				const btMatrix3x3 basis(deltaRotation);
+				btTransform delta;
+				delta.setBasis(basis);
+				// Rotate about the reference bone, not the world origin.
+				delta.setOrigin(m_localSpacePosition - basis * m_localSpacePosition + deltaPosition);
+
+				for (auto& bone : m_bones) {
+					auto& rig = bone->m_rig;
+					rig.setWorldTransform(delta * rig.getWorldTransform());
+					rig.setInterpolationWorldTransform(delta * rig.getInterpolationWorldTransform());
+					rig.setLinearVelocity(basis * rig.getLinearVelocity());
+					rig.setAngularVelocity(basis * rig.getAngularVelocity());
+					rig.setInterpolationLinearVelocity(basis * rig.getInterpolationLinearVelocity());
+					rig.setInterpolationAngularVelocity(basis * rig.getInterpolationAngularVelocity());
+					rig.updateInertiaTensor();
+				}
+			}
+		}
+
+		m_localSpaceRotation = rotation;
+		m_localSpacePosition = position;
+		return timeStep;
+	}
+
+	btTransform SkyrimSystem::rootTransform() const
+	{
+		return btTransform(convertNi(m_skeleton->world.rotate), convertNi(m_skeleton->world.translate));
+	}
+
+	float SkyrimSystem::absorbDiscontinuity(float timeStep)
+	{
+		using Action = DiscontinuityGuard::Action;
+		const auto& settings = SkyrimPhysicsWorld::get()->m_discontinuity;
+		m_animatedBoneMotion.clear();
+		if (settings.enabled) {
+			m_animatedBoneMotion.reserve(m_bones.size());
+			for (const auto& bone : m_bones) {
+				if (bone->m_rig.isStaticOrKinematicObject())
+					m_animatedBoneMotion.push_back({ bone->m_rig.getWorldTransform().getOrigin(), static_cast<const SkyrimBone*>(bone.get())->animatedRigOrigin() });
+			}
+		}
+		const auto finding = m_discontinuityGuard.inspect(m_animatedBoneMotion, rootTransform(), timeStep, settings);
+		if (finding.released)
+			logger::debug("Physics on {} settled after {:.2f} s", m_skeleton->name.c_str(), finding.heldFor);
+		if (finding.action == Action::kNone)
+			return timeStep;
+
+		if (finding.action != Action::kHold)
+			logger::debug("Physics discontinuity on {}: {} (root {:.0f} units/s, turn {:.0f} deg/s, {} of {} bones snapped)",
+				m_skeleton->name.c_str(), finding.action == Action::kCarried ? "carried" : "restarted",
+				finding.rootSpeed, finding.turnSpeed, finding.snappedBones, finding.animatedBones);
+
+		m_lastRootRotation = convertNi(m_skeleton->world.rotate);
+		if (finding.action == Action::kCarried) {
+			for (const auto& bone : m_bones)
+				DiscontinuityGuard::carry(bone->m_rig, finding.delta);
+			return timeStep;
+		}
+
+		updateTransformUpDown(m_skeleton.get(), true);
+		return RESET_PHYSICS;
 	}
 
 	SkyrimSystemCreator::SkyrimSystemCreator()
@@ -253,7 +377,12 @@ namespace hdt
 
 		auto meshNameMap = file->second;
 
-		m_mesh = RE::make_smart<SkyrimSystem>(skeleton);
+		const bool isPlayer = skeleton->GetUserData() && skeleton->GetUserData()->formID == kPlayerFormID;
+		if (isPlayer) {
+			m_mesh = RE::make_smart<PlayerSkyrimSystem>(skeleton);
+		} else {
+			m_mesh = RE::make_smart<SkyrimSystem>(skeleton);
+		}
 		m_boneIndex.clear();
 
 		// This forces the skeleton into a neutral reference pose, which avoids building invalid shape data
@@ -359,8 +488,8 @@ namespace hdt
 				} else if (m_reader->GetInspected() == XMLReader::Inspected::EndTag)
 					break;
 			}
-		} catch (const std::string& err) {
-			logger::error("xml parse error - {}", err.c_str());
+		} catch (const std::exception& err) {
+			logger::error("xml parse error - {}", err.what());
 			return nullptr;
 		}
 
@@ -385,6 +514,16 @@ namespace hdt
 		if (m_reader->GetErrorCode() != Xml::ErrorCode::None) {
 			logger::error("xml parse error - {}", m_reader->GetErrorMessage());
 			return nullptr;
+		}
+
+		// Flobrim fork: generic seated hug, added while the skeleton is still in the reference pose
+		if (auto* owner = m_skeleton ? m_skeleton->GetUserData() : nullptr) {
+			world::HugParams hug;
+			if (seathug::lookup(owner->formID, m_filePath, hug)) {
+				std::string report;
+				const auto n = addSeatHug(hug, report);
+				seathug::noteBuilt(owner->formID, m_filePath, n, std::move(report));
+			}
 		}
 
 		m_mesh->m_skeleton = hdt::make_nismart(m_skeleton);
@@ -482,9 +621,7 @@ namespace hdt
 						cinfo.m_collisionShape = shape.get();
 					} else
 						cinfo.m_collisionShape = BoneTemplate::emptyShape;
-				} else if (name == "collision-filter")
-					cinfo.m_collisionFilter = m_reader->readInt();
-				else if (name == "can-collide-with-bone") {
+				} else if (name == "can-collide-with-bone") {
 					if (clearCollide) {
 						cinfo.m_canCollideWithBone.clear();
 						cinfo.m_noCollideWithBone.clear();
@@ -499,7 +636,10 @@ namespace hdt
 					}
 					cinfo.m_noCollideWithBone.push_back(m_reader->readText());
 				} else if (name == "gravity-factor") {
-					cinfo.m_gravityFactor = btClamped(m_reader->readFloat(), 0.0f, 1.0f);
+					const float gravityFactor = m_reader->readFloat();
+					if (gravityFactor < 0.0f || gravityFactor > 1.0f)
+						logger::warn("gravity-factor {} clamped to [0,1]", gravityFactor);
+					cinfo.m_gravityFactor = btClamped(gravityFactor, 0.0f, 1.0f);
 				} else if (name == "wind-factor") {
 					cinfo.m_windFactor = std::max(m_reader->readFloat(), 0.0f);
 				} else {
@@ -596,6 +736,7 @@ namespace hdt
 				} else if (m_reader->GetInspected() == XMLReader::Inspected::EndTag)
 					break;
 			}
+			ret->setMargin(margin);
 			ret->recalcLocalAabb();
 			return ret->getNumPoints() ? ret : nullptr;
 		}
@@ -653,6 +794,9 @@ namespace hdt
 							ret->addChildShape(tr, shape.get());
 							m_shapeRefs.push_back(shape);
 						}
+					} else {
+						logger::warn("unknown element - {}", m_reader->GetName().c_str());
+						m_reader->skipCurrentElement();
 					}
 				} else if (m_reader->GetInspected() == XMLReader::Inspected::EndTag)
 					break;
@@ -691,6 +835,8 @@ namespace hdt
 			bone->m_marginMultipler = boneTemplate.m_marginMultipler;
 			bone->m_gravityFactor = boneTemplate.m_gravityFactor;
 			bone->m_windFactor = boneTemplate.m_windFactor;
+			bone->m_canCollideWithBone = boneTemplate.m_canCollideWithBone;
+			bone->m_noCollideWithBone = boneTemplate.m_noCollideWithBone;
 
 			bone->readTransform(RESET_PHYSICS);
 
@@ -737,12 +883,10 @@ namespace hdt
 				const RE::BSFixedString& boneName = node->name;
 				auto bone = static_cast<SkinnedMeshBone*>(findBoneFromIndex(boneName));
 				if (!bone) {
-					auto defaultBoneInfo = getBoneTemplate("");
-					auto newBone = new SkyrimBone(boneName, node->AsNode(), this->m_skeleton, defaultBoneInfo);
-					m_mesh->m_bones.push_back(hdt::make_smart(newBone));
-					indexBone(newBone);
-					bone = newBone;
-					logger::info("Created bone {} added to body {}, created without default values", boneName.c_str(), name);
+					bone = createBoneFromNodeName(boneName);
+					if (!bone)
+						continue;
+					logger::info("Created bone {} added to body {}", boneName.c_str(), name);
 				}
 
 				body->addBone(bone, convertNi(skinData->GetBoneDataSkinToBone(boneIdx)), boundingSphere);
@@ -893,7 +1037,7 @@ namespace hdt
 				} else if (nodeName == "disable-priority") {
 					body->m_disablePriority = m_reader->readInt();
 				} else {
-					logger::warn("unknown element - {}", name.c_str());
+					logger::warn("unknown element - {}", nodeName.c_str());
 					m_reader->skipCurrentElement();
 				}
 			} else if (m_reader->GetInspected() == XMLReader::Inspected::EndTag) {
@@ -984,6 +1128,7 @@ namespace hdt
 					for (int i = 0; i < body->m_skinnedBones.size(); ++i) {
 						if (body->m_skinnedBones[i].ptr->m_name == getRenamedBone(boneName)) {
 							body->m_skinnedBones[i].weightThreshold = wt;
+							break;
 						}
 					}
 				} else if (nodeName == "disable-tag") {
@@ -1034,6 +1179,12 @@ namespace hdt
 		} else if (name == "frameInLerp") {
 			frameType = FrameInLerp;
 			readFrameLerp(frame);
+		} else if (name == "frameAWithXPointToB") {
+			frameType = AWithXPointToB;
+		} else if (name == "frameAWithYPointToB") {
+			frameType = AWithYPointToB;
+		} else if (name == "frameAWithZPointToB") {
+			frameType = AWithZPointToB;
 		} else
 			return false;
 		return true;
@@ -1247,11 +1398,16 @@ namespace hdt
 		if (!findBones(bodyAName, bodyBName, bodyA, bodyB))
 			return nullptr;
 
+		auto cinfo = getGenericConstraintTemplate(clsname);
+		readGenericConstraintTemplate(cinfo);
+		return buildGenericConstraint(bodyA, bodyB, cinfo);
+	}
+
+	RE::BSTSmartPointer<Generic6DofConstraint> SkyrimSystemCreator::buildGenericConstraint(SkyrimBone* bodyA, SkyrimBone* bodyB, const GenericConstraintTemplate& cinfo)
+	{
 		auto trA = bodyA->m_currentTransform;
 		auto trB = bodyB->m_currentTransform;
 
-		auto cinfo = getGenericConstraintTemplate(clsname);
-		readGenericConstraintTemplate(cinfo);
 		btTransform frameA, frameB;
 		calcFrame(cinfo.frameType, cinfo.frame, trA, trB, frameA, frameB);
 

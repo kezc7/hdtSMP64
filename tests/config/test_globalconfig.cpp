@@ -27,7 +27,14 @@ TEST_CASE("round-trip: serialize then parse is identity for a clamped config")
 	c.logLevel = 5;
 	c.disableSMPHairWhenWigEquipped = true;
 	c.hideSMPHairWhenInvisible = true;  // defaults to false, so flip it to exercise the round-trip
+	c.traceRequests = true;
 	c.useRealTime = true;
+	c.guardDiscontinuities = false;
+	c.teleportSpeedLimit = 900.0f;
+	c.teleportTurnLimit = 720.0f;
+	c.poseSnapSpeedLimit = 2500.0f;
+	c.settleSpeedLimit = 60.0f;
+	c.settleTimeLimit = 0.75f;
 	c.maximumActiveSkeletons = 42;
 	c.budgetMs = 7.5f;
 	c.erp = 0.33f;
@@ -50,8 +57,27 @@ TEST_CASE("missing keys keep their defaults")
 
 	CHECK(c.logLevel == 2);
 	CHECK(c.hideSMPHairWhenInvisible == def.hideSMPHairWhenInvisible);
+	CHECK_FALSE(c.traceRequests);
 	CHECK(c.numIterations == def.numIterations);
 	CHECK(c.windStrength == doctest::Approx(def.windStrength));
+}
+
+TEST_CASE("discontinuity settings clamp and preserve user overrides")
+{
+	const auto clamped = parseConfigJson(R"({"smp":{
+		"teleportSpeedLimit":-1,"teleportTurnLimit":200000,"poseSnapSpeedLimit":0,
+		"settleSpeedLimit":0,"settleTimeLimit":100
+	}})");
+	CHECK(clamped.teleportSpeedLimit == 100.0f);
+	CHECK(clamped.teleportTurnLimit == 100000.0f);
+	CHECK(clamped.poseSnapSpeedLimit == 100.0f);
+	CHECK(clamped.settleSpeedLimit == 1.0f);
+	CHECK(clamped.settleTimeLimit == 10.0f);
+	const auto layered = parseConfigJson(R"({"smp":{"guardDiscontinuities":false,"settleTimeLimit":0}})", clamped);
+	CHECK_FALSE(layered.guardDiscontinuities);
+	CHECK(layered.settleTimeLimit == 0.0f);
+	CHECK(layered.teleportSpeedLimit == clamped.teleportSpeedLimit);
+	CHECK(parseConfigJson(R"({"smp":{"guardDiscontinuities":1,"settleSpeedLimit":"fast"}})", layered) == layered);
 }
 
 TEST_CASE("out-of-range numbers are clamped, not rejected")
@@ -69,9 +95,9 @@ TEST_CASE("out-of-range numbers are clamped, not rejected")
 	CHECK(c.minScreenSizePercent == doctest::Approx(0.0f));                    // [0,100]
 	CHECK(c.numIterations == 4);                                               // [4,128]
 	CHECK(c.erp == doctest::Approx(1.0f));                                     // [0.01,1.0]
-	CHECK(c.minFps == 300);                                                    // [1,300]
+	CHECK(c.minFps == 300);                                                    // [60,300]
 	CHECK(c.maxSubSteps == 1);                                                 // [1,60]
-	CHECK(c.windStrength == doctest::Approx(0.0f));                            // [0,1000]
+	CHECK(c.windStrength == doctest::Approx(0.0f));                            // [0,100]
 	CHECK(c.distanceForMaxWind == doctest::Approx(10000.0f));                  // [0,10000]
 	CHECK(c.rotationSpeedLimit == doctest::Approx(100.0f));                    // [0,100]
 	CHECK(c.unclampedResetAngle == doctest::Approx(0.0f));                     // [0,360]
@@ -79,6 +105,17 @@ TEST_CASE("out-of-range numbers are clamped, not rejected")
 	CHECK(c.maximumActiveSkeletons == 200);                                    // [0,200]
 	CHECK(c.outputFontScale == doctest::Approx(GlobalConfig::maxFontScale));   // [0.6,2.0]
 	CHECK(c.overlayFontScale == doctest::Approx(GlobalConfig::minFontScale));  // [0.6,2.0]
+}
+
+TEST_CASE("min-fps and windStrength are clamped to the menu slider ranges")
+{
+	const GlobalConfig c = parseConfigJson(R"({
+		"solver": { "min-fps": 5 },
+		"wind": { "windStrength": 500.0 }
+	})");
+
+	CHECK(c.minFps == 60);
+	CHECK(c.windStrength == doctest::Approx(100.0f));
 }
 
 TEST_CASE("wrong-typed fields fall back to defaults")

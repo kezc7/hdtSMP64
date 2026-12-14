@@ -54,7 +54,14 @@ namespace hdt
 					}
 					reader.skipCurrentElement();
 				} else if (reader.GetName() == "remap") {
-					auto target = reader.getAttribute("target");
+					std::string target;
+					try {
+						target = reader.getAttribute("target");
+					} catch (...) {
+						logger::warn("defaultBBP({},{}) : remap is missing target", reader.GetRow(), reader.GetColumn());
+						reader.skipCurrentElement();
+						continue;
+					}
 					Remap remap = { target, {}, {} };
 					while (reader.Inspect()) {
 						if (reader.GetInspected() == Xml::Inspected::StartTag) {

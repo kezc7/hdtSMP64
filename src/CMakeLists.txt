@@ -33,6 +33,8 @@ set(SOURCE_FILES
 	"${SOURCE_DIR}/hdtSkinnedMesh/hdtSkinnedMeshWorld.h"
 	"${SOURCE_DIR}/hdtSkinnedMesh/hdtStiffSpringConstraint.cpp"
 	"${SOURCE_DIR}/hdtSkinnedMesh/hdtStiffSpringConstraint.h"
+	"${SOURCE_DIR}/hdtSkinnedMesh/hdtTraceRecorder.cpp"
+	"${SOURCE_DIR}/hdtSkinnedMesh/hdtTraceRecorder.h"
 	"${SOURCE_DIR}/hdtSkinnedMesh/hdtVertex.cpp"
 	"${SOURCE_DIR}/hdtSkinnedMesh/hdtVertex.h"
 	"${SOURCE_DIR}/Events.h"
@@ -46,6 +48,7 @@ set(SOURCE_FILES
 	"${SOURCE_DIR}/EventDebugLogger.h"
 	"${SOURCE_DIR}/Events.cpp"
 	"${SOURCE_DIR}/Events.h"
+	"${SOURCE_DIR}/dhdtFile.h"
 	"${SOURCE_DIR}/dhdtOverrideManager.cpp"
 	"${SOURCE_DIR}/dhdtOverrideManager.h"
 	"${SOURCE_DIR}/hdtForceUpdateList.cpp"
@@ -62,8 +65,12 @@ set(SOURCE_FILES
 	"${SOURCE_DIR}/hdtSerialization.cpp"
 	"${SOURCE_DIR}/hdtSerialization.h"
 	"${SOURCE_DIR}/PluginAPI.h"
+	"${SOURCE_DIR}/PluginOwnerAPI.h"
+	"${SOURCE_DIR}/Profiling.h"
 	"${SOURCE_DIR}/PluginInterfaceImpl.cpp"
 	"${SOURCE_DIR}/PluginInterfaceImpl.h"
+	"${SOURCE_DIR}/ExternalOwner.cpp"
+	"${SOURCE_DIR}/ExternalOwner.h"
 	"${SOURCE_DIR}/DynamicHDT.cpp"
 	"${SOURCE_DIR}/DynamicHDT.h"
 	"${SOURCE_DIR}/WeatherManager.cpp"
@@ -77,7 +84,14 @@ set(SOURCE_FILES
 	"${SOURCE_DIR}/hdtDefaultBBP.cpp"
 	"${SOURCE_DIR}/hdtDefaultBBP.h"
 	"${SOURCE_DIR}/hdtSkyrimBody.cpp"
+	"${SOURCE_DIR}/hdtWorldCollider.cpp"
+	"${SOURCE_DIR}/hdtWorldCollider.h"
+	"${SOURCE_DIR}/WorldCollisionAPI.h"
+	"${SOURCE_DIR}/hdtSeatHug.cpp"
+	"${SOURCE_DIR}/hdtSeatHug.h"
 	"${SOURCE_DIR}/hdtSkyrimBody.h"
+	"${SOURCE_DIR}/hdtDiscontinuityGuard.cpp"
+	"${SOURCE_DIR}/hdtDiscontinuityGuard.h"
 	"${SOURCE_DIR}/hdtSkyrimBone.cpp"
 	"${SOURCE_DIR}/hdtSkyrimBone.h"
 	"${SOURCE_DIR}/hdtConvertNi.cpp"
@@ -144,6 +158,13 @@ set(VERSION_HEADER "${CMAKE_CURRENT_BINARY_DIR}/src/Plugin.h")
 configure_file("${ROOT_DIR}/cmake/Plugin.h.in" "${VERSION_HEADER}" @ONLY)
 
 source_group("src" FILES "${VERSION_HEADER}")
+
+# ProductVersion text: a beta or dev build names itself ("4.3.0-beta.2"), a release keeps "4.3.0.0".
+if(NOT "${PROJECT_BUILD_INFO}" STREQUAL "")
+	set(PRODUCT_VERSION_TEXT "${PROJECT_VERSION}-${PROJECT_BUILD_INFO}")
+else()
+	set(PRODUCT_VERSION_TEXT "${PROJECT_VERSION}.0")
+endif()
 
 configure_file("${ROOT_DIR}/cmake/version.rc.in" "${CMAKE_CURRENT_BINARY_DIR}/version.rc" @ONLY)
 
@@ -241,8 +262,6 @@ target_include_directories(
 # what ImGui expects.
 set_source_files_properties("${SOURCE_DIR}/UI/FSMPMenu.cpp" PROPERTIES COMPILE_OPTIONS "/wd4099;/wd5054;/utf-8")
 
-set(SKSE_SUPPORT_XBYAK ON)
-
 # dependency macros
 macro(find_dependency_path DEPENDENCY FILE)
 	# searches extern for dependencies and if not checks the environment variable
@@ -280,11 +299,14 @@ endif()
 
 find_package(Bullet CONFIG REQUIRED)
 find_package(spdlog CONFIG REQUIRED)
-find_package(xbyak REQUIRED CONFIG)
 find_package(TBB CONFIG REQUIRED)
 find_package(pugixml CONFIG REQUIRED)
 find_package(RapidJSON CONFIG REQUIRED) # configs.json (de)serialization in GlobalConfig.cpp
 find_package(miniz CONFIG REQUIRED) # zip the bug-report bundle (log + report + crashlog) in the menu
+
+if(ENABLE_TRACY)
+	find_package(Tracy CONFIG REQUIRED)
+endif()
 
 # nifly (submodule: extern/nifly) — GPL-3.0 NIF library, Phase 0 of the nifly migration. It is built as its own separate
 # static library, so our strict warning settings (/W4 /WX) do NOT apply to it — those are attached only to our own
@@ -303,7 +325,6 @@ include_directories(${BULLET_INCLUDE_DIRS})
 target_link_libraries(
 	"${PROJECT_NAME}"
 	PRIVATE CommonLibSSE::CommonLibSSE
-			xbyak::xbyak
 			spdlog::spdlog
 			optimized
 			${DETOURS_LIBRARY_RELEASE}
@@ -313,7 +334,14 @@ target_link_libraries(
 			TBB::tbb
 			pugixml::pugixml
 			miniz::miniz
-			nifly)
+			nifly
+			# PathGetCharTypeA, which the DynamicHDT side file's name check (dhdtFile.h) calls.
+			Shlwapi)
+
+if(ENABLE_TRACY)
+	target_compile_definitions("${PROJECT_NAME}" PRIVATE HDT_TRACY)
+	target_link_libraries("${PROJECT_NAME}" PRIVATE Tracy::TracyClient)
+endif()
 
 target_precompile_headers("${PROJECT_NAME}" PRIVATE "${SOURCE_DIR}/PCH.h")
 

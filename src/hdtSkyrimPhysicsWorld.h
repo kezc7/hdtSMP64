@@ -81,6 +81,7 @@ namespace hdt
 		float m_rotationSpeedLimit = 10.f;
 		bool m_unclampedResets = true;
 		float m_unclampedResetAngle = 120.0f;
+		DiscontinuitySettings m_discontinuity;
 		float m_2ndStepAverageProcessingTime = 0;
 		float m_averageSMPProcessingTimeInMainLoop = 0;
 		// Smoothed per-frame breakdown of the main-loop cost (ms), kept as members so the in-game menu's Perf
@@ -98,6 +99,8 @@ namespace hdt
 		float m_windStrength = 2.0f;           // compare to gravity acceleration of 9.8
 		float m_distanceForNoWind = 50.0f;     // how close to wind obstruction to fully block wind
 		float m_distanceForMaxWind = 3000.0f;  // how far to wind obstruction to not block wind
+
+		bool m_traceRequests = false;  // whether the step polls for a trace request file (config smp.traceRequests)
 
 	private:
 		SkyrimPhysicsWorld(void);
