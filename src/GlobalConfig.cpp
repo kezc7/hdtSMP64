@@ -106,6 +106,12 @@ namespace hdt
 		c.rotationSpeedLimit = clampv(read(smp, "rotationSpeedLimit", c.rotationSpeedLimit), 0.0f, 100.0f);
 		c.unclampedResets = read(smp, "unclampedResets", c.unclampedResets);
 		c.unclampedResetAngle = clampv(read(smp, "unclampedResetAngle", c.unclampedResetAngle), 0.0f, 360.0f);
+		c.guardDiscontinuities = read(smp, "guardDiscontinuities", c.guardDiscontinuities);
+		c.teleportSpeedLimit = clampv(read(smp, "teleportSpeedLimit", c.teleportSpeedLimit), 100.0f, 100000.0f);
+		c.teleportTurnLimit = clampv(read(smp, "teleportTurnLimit", c.teleportTurnLimit), 100.0f, 100000.0f);
+		c.poseSnapSpeedLimit = clampv(read(smp, "poseSnapSpeedLimit", c.poseSnapSpeedLimit), 100.0f, 100000.0f);
+		c.settleSpeedLimit = clampv(read(smp, "settleSpeedLimit", c.settleSpeedLimit), 1.0f, 100000.0f);
+		c.settleTimeLimit = clampv(read(smp, "settleTimeLimit", c.settleTimeLimit), 0.0f, 10.0f);
 		c.useRealTime = read(smp, "useRealTime", c.useRealTime);
 		c.minCullingDistance = clampv(read(smp, "minCullingDistance", c.minCullingDistance), 0.0f, 10000.0f);
 		c.autoAdjustMaxSkeletons = read(smp, "autoAdjustMaxSkeletons", c.autoAdjustMaxSkeletons);
@@ -115,17 +121,20 @@ namespace hdt
 		c.disable1stPersonViewPhysics = read(smp, "disable1stPersonViewPhysics", c.disable1stPersonViewPhysics);
 		c.skipDeadActors = read(smp, "skipDeadActors", c.skipDeadActors);
 		c.minScreenSizePercent = clampv(read(smp, "minScreenSizePercent", c.minScreenSizePercent), 0.0f, 100.0f);
+		c.traceRequests = read(smp, "traceRequests", c.traceRequests);
 		c.backupNodeByName = read(smp, "backupNodeByName", c.backupNodeByName);
 
 		// --- solver ---
 		c.numIterations = clampv(read(solver, "numIterations", c.numIterations), 4, 128);
 		c.erp = clampv(read(solver, "erp", c.erp), 0.01f, 1.0f);
-		c.minFps = clampv(read(solver, "min-fps", c.minFps), 1, 300);
+		// Same range as the menu slider (FSMPMenu.cpp): below 60 the physics engine misbehaves.
+		c.minFps = clampv(read(solver, "min-fps", c.minFps), 60, 300);
 		c.maxSubSteps = clampv(read(solver, "maxSubSteps", c.maxSubSteps), 1, 60);
 
 		// --- wind ---
 		c.windEnabled = read(wind, "enabled", c.windEnabled);
-		c.windStrength = clampv(read(wind, "windStrength", c.windStrength), 0.0f, 1000.0f);
+		// Same range as the menu slider (FSMPMenu.cpp).
+		c.windStrength = clampv(read(wind, "windStrength", c.windStrength), 0.0f, 100.0f);
 		c.distanceForNoWind = clampv(read(wind, "distanceForNoWind", c.distanceForNoWind), 0.0f, 10000.0f);
 		c.distanceForMaxWind = clampv(read(wind, "distanceForMaxWind", c.distanceForMaxWind), 0.0f, 10000.0f);
 
@@ -176,6 +185,18 @@ namespace hdt
 		w.Bool(c.unclampedResets);
 		w.Key("unclampedResetAngle");
 		w.Double(c.unclampedResetAngle);
+		w.Key("guardDiscontinuities");
+		w.Bool(c.guardDiscontinuities);
+		w.Key("teleportSpeedLimit");
+		w.Double(c.teleportSpeedLimit);
+		w.Key("teleportTurnLimit");
+		w.Double(c.teleportTurnLimit);
+		w.Key("poseSnapSpeedLimit");
+		w.Double(c.poseSnapSpeedLimit);
+		w.Key("settleSpeedLimit");
+		w.Double(c.settleSpeedLimit);
+		w.Key("settleTimeLimit");
+		w.Double(c.settleTimeLimit);
 		w.Key("useRealTime");
 		w.Bool(c.useRealTime);
 		w.Key("minCullingDistance");
@@ -194,6 +215,8 @@ namespace hdt
 		w.Bool(c.skipDeadActors);
 		w.Key("minScreenSizePercent");
 		w.Double(c.minScreenSizePercent);
+		w.Key("traceRequests");
+		w.Bool(c.traceRequests);
 		w.Key("backupNodeByName");
 		w.StartArray();
 		for (const auto& n : c.backupNodeByName)

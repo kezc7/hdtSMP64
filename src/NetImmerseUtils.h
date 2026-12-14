@@ -2,6 +2,8 @@
 
 namespace hdt
 {
+	inline constexpr RE::FormID kPlayerFormID = 0x14;
+	inline constexpr const char* kNpcRootNodeName = "NPC Root [Root]";
 
 	// Returns true if obj looks like a valid NiObject safe to call virtuals on.
 	// VR's NiStream can leave bones[] slots as null or as raw char* pointers for
@@ -17,9 +19,15 @@ namespace hdt
 			return false;
 		if (reinterpret_cast<uintptr_t>(obj) > kCanonicalUserSpaceMax)
 			return false;
+	#if defined(_MSC_VER)
+	#pragma warning(suppress: 6011)
+	#endif
 		auto vtbl = *reinterpret_cast<void* const* const*>(obj);
 		if (!vtbl || reinterpret_cast<uintptr_t>(vtbl) > kCanonicalUserSpaceMax)
 			return false;
+	#if defined(_MSC_VER)
+	#pragma warning(suppress: 6011)
+	#endif
 		return vtbl[3] != nullptr;  // slot 3 = AsNode
 	}
 
@@ -54,12 +62,12 @@ namespace hdt
 
 	inline RE::BSTriShape* castBSTriShape(RE::NiAVObject* obj)
 	{
-		return obj ? obj->AsTriShape() : nullptr;
+		return isValidNiObject(obj) ? obj->AsTriShape() : nullptr;
 	}
 
 	static inline RE::BSDynamicTriShape* castBSDynamicTriShape(RE::NiAVObject* obj)
 	{
-		return obj ? obj->AsDynamicTriShape() : nullptr;
+		return isValidNiObject(obj) ? obj->AsDynamicTriShape() : nullptr;
 	}
 
 	static inline RE::NiAVObject* findObject(RE::NiAVObject* obj, const RE::BSFixedString& name)

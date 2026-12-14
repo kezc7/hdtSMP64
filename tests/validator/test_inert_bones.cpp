@@ -170,3 +170,38 @@ TEST_CASE("line numbers are computed from the source bytes")
 	REQUIRE(hits.size() == 1);
 	CHECK(hits[0].line == 3);
 }
+
+TEST_CASE("shape collision entries use additive template semantics")
+{
+	pugi::xml_document doc;
+	REQUIRE(doc.load_string(
+		"<system>"
+		"<per-vertex-shape-default name=\"base\"><can-collide-with-tag>cloth</can-collide-with-tag></per-vertex-shape-default>"
+		"<per-vertex-shape name=\"mesh\" template=\"base\"><can-collide-with-tag>cloth</can-collide-with-tag></per-vertex-shape>"
+		"</system>"));
+
+	const auto redundant = hdt::CollectTemplateRedundantChildLocations(doc);
+	CHECK(redundant.size() == 1);
+	CHECK(redundant.begin()->find("can-collide-with-tag") != std::string::npos);
+}
+
+TEST_CASE("unsupported shape template constructs are reported")
+{
+	const std::string xml =
+		"<system>\n"
+		"<per-vertex-shape-default name=\"cloth\"/>\n"
+		"<per-triangle-shape-default name=\"armor\"/>\n"
+		"<per-vertex-shape name=\"mesh\" template=\"cloth\"/>\n"
+		"<per-triangle-shape name=\"other\"/>\n"
+		"</system>\n";
+	pugi::xml_document doc;
+	REQUIRE(doc.load_buffer(xml.data(), xml.size()));
+
+	const auto hits = hdt::CollectUnsupportedShapeTemplateInfo(doc, &xml);
+	REQUIRE(hits.size() == 3);
+	CHECK(hits[0].tagName == "per-vertex-shape-default");
+	CHECK(hits[0].line == 2);
+	CHECK(hits[1].tagName == "per-triangle-shape-default");
+	CHECK(hits[2].tagName == "per-vertex-shape");
+	CHECK(hits[2].reason.find("template attribute") != std::string::npos);
+}

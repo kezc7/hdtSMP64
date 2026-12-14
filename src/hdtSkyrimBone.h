@@ -12,6 +12,7 @@ namespace hdt
 
 		void readTransform(float timeStep) override;
 		void writeTransform() override;
+		btVector3 animatedRigOrigin() const;
 
 		int m_depth;
 		RE::NiPointer<RE::NiNode> m_node;

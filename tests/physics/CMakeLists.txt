@@ -1,0 +1,11 @@
+find_package(Bullet CONFIG REQUIRED)
+find_package(doctest CONFIG REQUIRED)
+
+add_executable(physics_tests main.cpp test_discontinuity.cpp test_world_collision.cpp ../../src/hdtDiscontinuityGuard.cpp)
+target_compile_features(physics_tests PRIVATE cxx_std_20)
+target_include_directories(physics_tests PRIVATE ../../src ${BULLET_INCLUDE_DIRS})
+target_link_libraries(physics_tests PRIVATE doctest::doctest ${BULLET_LIBRARIES})
+if(MSVC)
+	target_compile_options(physics_tests PRIVATE /EHsc /utf-8 /permissive-)
+endif()
+add_test(NAME physics_tests COMMAND physics_tests)

@@ -14,6 +14,17 @@ Most documentation lives in the wikis; both have a sidebar linking every page.
 - **Mod authors** — the [SMP Modder Guide](https://github.com/DaymareOn/FSMP-Validator/wiki) covers authoring the physics XML and meshes, next to the XSD/Schematron schemas that define a valid file. See also `smp report` (validate a whole load order from the console) and the DynamicHDT Papyrus API (control physics from scripts), both in the FSMP wiki.
 - **Developers** — building FSMP, the `smp_replay` benchmark, and the code analyses are in the wiki's "Building FSMP" section. For a reproducible local Windows build, see [docs/build-windows.md](docs/build-windows.md). The older wiki guide is [How to compile your own FSMP](https://github.com/DaymareOn/hdtSMP64/wiki/6-%E2%80%90-How-to-compile-your-own-FSMP).
 
+## Profiling
+
+`ENABLE_TRACY=ON` --- with the vcpkg manifest feature `tracy`, which the `vs2022-windows-avx2-tracy` configure
+preset sets alongside it --- links the Tracy client into the plugin and enables the `HDT_*` profiling macros in
+`src/Profiling.h`. The physics hot paths carry `hdtSMP64::*` zones, one `hdtSMP64.Tick` frame mark per tick and
+plots for the systems, rigid bodies and active skeletons a tick steps.
+This DLL and Open Shaders each run their own Tracy client in the process, on separate ports.
+Connect the profiler to each one in turn (one trace each), or capture both at once with `tracy-capture-daemon` from a
+Tracy v0.15.0 release build. Use the same Tracy release as Open Shaders (v0.15.0) so one profiler opens both. The
+option is off by default and normal builds are unaffected.
+
 ## Changes
 
 For the full, maintained changelog, see the [wiki Changelog](https://github.com/DaymareOn/hdtSMP64/wiki).
@@ -23,5 +34,9 @@ For the full, maintained changelog, see the [wiki Changelog](https://github.com/
 For current known bugs, see the [Nexus bugs tab](https://nexusmods.com/skyrimspecialedition/mods/57339?tab=bugs) and [GitHub issues](https://github.com/DaymareOn/hdtSMP64/issues).
 
 ## Credits
+
+Seat collision and seated cloth controls are adapted from Robert / Flob26's [Settle](https://github.com/Flob26/Settle) and [FSMP integration](https://github.com/Flob26/Settle-hdtSMP64), revisions `707a920` and `c0d6cd3`, under GPL-3.0. See [docs/seat-collision.md](docs/seat-collision.md) for compatibility, settings and runtime checks.
+
+The clothing discontinuity guard is adapted from Zorkanne33 / YoucefNabil's [FSMP Discontinuity Guard](https://github.com/YoucefNabil/FSMP-Discontinuity-Guard), revisions `ca00c46` and `2482933`, under GPL-3.0. See [docs/clothing-recovery.md](docs/clothing-recovery.md) for settings and testing notes.
 
 See the [Hall of Fame](https://github.com/DaymareOn/hdtSMP64/wiki/01-%E2%80%90-Hall-of-Fame) for the full list of contributors and acknowledgements.

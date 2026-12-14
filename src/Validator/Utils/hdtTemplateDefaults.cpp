@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <mutex>
 #include <regex>
 #include <string>
@@ -55,12 +56,17 @@ namespace hdt
 		static std::string normalizeNumericText(const std::string& raw)
 		{
 			std::string s = TrimAsciiWhitespace(raw);
-			std::replace(s.begin(), s.end(), ',', '.');
 			if (s.empty())
 				return s;
 
+			double value = 0.0;
+			std::int64_t integerValue = 0;
+			const bool parsedFloat = ParseXmlFloat(s, value);
+			if (!parsedFloat && !ParseXmlInt(s, integerValue))
+				return s;
+			if (!parsedFloat)
+				value = static_cast<double>(integerValue);
 			try {
-				double value = std::stod(s);
 				std::string out = std::to_string(value);
 				while (!out.empty() && out.back() == '0')
 					out.pop_back();
@@ -172,7 +178,7 @@ namespace hdt
 			return translationLerp + "," + rotationLerp;
 		}
 
-		// Collapse frameInA, frameInB, and frameInLerp to a single canonical key.
+		// Collapse frame tags to a single canonical key.
 		// lerp(1,1) is semantically equivalent to a full FrameInB identity, so
 		// both normalise to the same "B:<identity>" key.
 		static std::string normalizeFrameSpec(const std::string& frameTagName, const pugi::xml_node& frameNode)
@@ -183,6 +189,10 @@ namespace hdt
 				return "A:" + normalizeTransformValue(frameNode);
 			if (frameTagName == "frameInB")
 				return "B:" + normalizeTransformValue(frameNode);
+			if (frameTagName == "frameAWithXPointToB" ||
+				frameTagName == "frameAWithYPointToB" ||
+				frameTagName == "frameAWithZPointToB")
+				return frameTagName;
 
 			const std::string lerp = normalizeLerpValue(frameNode);
 			if (lerp == "1,1")
@@ -192,29 +202,24 @@ namespace hdt
 
 		// ── Node classifiers ──────────────────────────────────────────────────
 
-		// Frame tags (frameInA / frameInB / frameInLerp) are only valid on Generic
+		// Frame tags are only valid on Generic
 		// and ConeTwist constraints, and only the LAST one in a node is effective —
 		// earlier ones are shadowed rather than simply redundant.
 		static bool isFrameTagName(const Family family, const std::string& localTag)
 		{
 			if (family != Family::Generic && family != Family::ConeTwist)
 				return false;
-			return localTag == "frameInA" || localTag == "frameInB" || localTag == "frameInLerp";
+			return localTag == "frameInA" || localTag == "frameInB" || localTag == "frameInLerp" ||
+			       localTag == "frameAWithXPointToB" || localTag == "frameAWithYPointToB" ||
+			       localTag == "frameAWithZPointToB";
 		}
 
-		// These four tags say which things a shape may or may not bump into. They work
-		// differently from normal settings: the moment a shape (or template) writes ANY of
-		// them, the game throws away the whole collision list it inherited from its template
-		// and keeps only the ones written right here (see SkyrimSystemCreator::readPerVertexShape
-		// / readPerVertexShapeTemplate). So re-writing a tag the template already had is NOT a
-		// pointless repeat — delete it and the tag is gone. That makes "this equals the
-		// inherited default, so drop it" wrong for these tags, so we leave them out of that
-		// check. (Plain <tag> is different: it ADDS to the inherited list instead of replacing
-		// it, so repeating one there really is redundant.)
-		static bool isReplaceSemanticsCollisionList(const std::string& localTag)
+		// Bone templates clear both collision lists on the first collision entry.
+		static bool isReplaceSemanticsCollisionList(const Family family, const std::string& localTag)
 		{
-			return localTag == "can-collide-with-tag" || localTag == "no-collide-with-tag" ||
-			       localTag == "can-collide-with-bone" || localTag == "no-collide-with-bone";
+			return family == Family::Bone &&
+			       (localTag == "can-collide-with-tag" || localTag == "no-collide-with-tag" ||
+					localTag == "can-collide-with-bone" || localTag == "no-collide-with-bone");
 		}
 
 		// ConeTwist constraint fields have accrued legacy aliases across FSMP versions.
@@ -327,7 +332,7 @@ namespace hdt
 				out[tag] = value;
 			}
 
-			static const std::regex vecRule(R"(f:([A-Za-z0-9_\-]+)\[\s*number\(@x\)\s*=\s*([-0-9.]+)\s*and\s*number\(@y\)\s*=\s*([-0-9.]+)\s*and\s*number\(@z\)\s*=\s*([-0-9.]+))");
+			static const std::regex vecRule(R"(f:([A-Za-z0-9_\-]+)\[\s*number\(@x\)\s*=\s*([-+0-9.,eExX]+)\s*and\s*number\(@y\)\s*=\s*([-+0-9.,eExX]+)\s*and\s*number\(@z\)\s*=\s*([-+0-9.,eExX]+))");
 			for (auto it = std::sregex_iterator(context.begin(), context.end(), vecRule); it != std::sregex_iterator(); ++it) {
 				std::string tag = (*it)[1].str();
 				std::string value = normalizeNumericText((*it)[2].str()) + "," +
@@ -336,7 +341,7 @@ namespace hdt
 				out[tag] = value;
 			}
 
-			static const std::regex scalarRule(R"(f:([A-Za-z0-9_\-]+)\[\s*number\(\.\)\s*=\s*([-0-9.]+))");
+			static const std::regex scalarRule(R"(f:([A-Za-z0-9_\-]+)\[\s*number\(\.\)\s*=\s*([-+0-9.,eExX]+))");
 			for (auto it = std::sregex_iterator(context.begin(), context.end(), scalarRule); it != std::sregex_iterator(); ++it) {
 				std::string tag = (*it)[1].str();
 				if (out.find(tag) != out.end())
@@ -653,9 +658,8 @@ namespace hdt
 					std::string fieldKey;
 					std::string currentValue;
 
-					// Collision lists don't keep an inherited value to compare against (the game
-					// wipes it the moment one is written), so skip them here.
-					if (isReplaceSemanticsCollisionList(childName))
+					// Bone-template collision lists replace inherited values, so skip them here.
+					if (isReplaceSemanticsCollisionList(family, childName))
 						continue;
 
 					if (isFrameTagName(family, childName)) {
@@ -737,12 +741,7 @@ namespace hdt
 			return out;
 		}
 
-		// Records this template's finished collision lists so two templates can be told apart.
-		// We copy the game's rule: if the node writes ANY tag-collision line, both its "can"
-		// and "no" tag lists are first wiped clean, then filled only from what's written here
-		// (bones work the same way; see SkyrimSystemCreator::readPerVertexShapeTemplate). Each
-		// finished list is saved as a single entry, so two templates count as the same only
-		// when every collision member matches — but the order they were written in is ignored.
+		// Records a bone template's finished collision lists for equivalent-template checks.
 		static void applyCollisionListOverrides(const pugi::xml_node& node, FieldMap& effective)
 		{
 			std::vector<std::string> canTags, noTags, canBones, noBones;
@@ -817,7 +816,7 @@ namespace hdt
 				std::string currentValue;
 
 				// Collision lists are folded in as whole sets below, not value-by-value.
-				if (isReplaceSemanticsCollisionList(childName))
+				if (isReplaceSemanticsCollisionList(family, childName))
 					continue;
 
 				if (isFrameTagName(family, childName)) {
@@ -839,7 +838,8 @@ namespace hdt
 				effective[fieldKey] = currentValue;
 			}
 
-			applyCollisionListOverrides(node, effective);
+			if (family == Family::Bone)
+				applyCollisionListOverrides(node, effective);
 			return effective;
 		}
 
@@ -993,6 +993,44 @@ namespace hdt
 		const PatternSourceMap* sourceMap)
 	{
 		return analyzeTemplateRedundantChildren(doc, false, sourceBytes, sourceMap).infos;
+	}
+
+	std::vector<UnsupportedShapeTemplateInfo> CollectUnsupportedShapeTemplateInfo(
+		const pugi::xml_document& doc,
+		const std::string* sourceBytes,
+		const PatternSourceMap* sourceMap)
+	{
+		std::vector<UnsupportedShapeTemplateInfo> out;
+		auto sysNode = findSystemNode(doc);
+		if (!sysNode)
+			return out;
+
+		for (auto node = sysNode.first_child(); node; node = node.next_sibling()) {
+			if (node.type() != pugi::node_element)
+				continue;
+
+			const std::string tagName = std::string(XmlLocalName(node.name()));
+			const bool isShape = tagName == "per-vertex-shape" || tagName == "per-triangle-shape";
+			const bool isShapeDefault = tagName == "per-vertex-shape-default" || tagName == "per-triangle-shape-default";
+			if (!isShape && !isShapeDefault)
+				continue;
+
+			UnsupportedShapeTemplateInfo info;
+			info.location = BuildNodeLocationPath(node);
+			info.tagName = tagName;
+			if (sourceBytes)
+				info.line = sourceLineForOffset(sourceMap, sourceBytes, static_cast<std::size_t>(node.offset_debug()));
+
+			if (isShapeDefault) {
+				info.reason = "shape defaults are ignored by the runtime parser";
+				out.push_back(std::move(info));
+			} else if (node.attribute("template")) {
+				info.reason = "the shape template attribute is ignored by the runtime parser";
+				out.push_back(std::move(info));
+			}
+		}
+
+		return out;
 	}
 
 	bool RemoveTemplateRedundantChildren(pugi::xml_document& doc)

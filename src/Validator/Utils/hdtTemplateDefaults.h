@@ -22,10 +22,25 @@ namespace hdt
 		std::string shadowingTagName;
 	};
 
+	// A shape default or shape template construct the runtime parser does not consume.
+	struct UnsupportedShapeTemplateInfo
+	{
+		std::string location;
+		std::string tagName;
+		std::string reason;
+		int line = 0;
+	};
+
 	// Analyze one physics XML document and return detailed redundant child info.
 	// When sourceBytes is provided, line numbers are computed from node offsets; when sourceMap is also
 	// provided (a pattern-expanded document), each line is translated back to the author's source line.
 	std::vector<TemplateRedundantChildInfo> CollectTemplateRedundantChildrenInfo(
+		const pugi::xml_document& doc,
+		const std::string* sourceBytes = nullptr,
+		const PatternSourceMap* sourceMap = nullptr);
+
+	// Find shape defaults and shape-level template attributes that the runtime parser ignores.
+	std::vector<UnsupportedShapeTemplateInfo> CollectUnsupportedShapeTemplateInfo(
 		const pugi::xml_document& doc,
 		const std::string* sourceBytes = nullptr,
 		const PatternSourceMap* sourceMap = nullptr);

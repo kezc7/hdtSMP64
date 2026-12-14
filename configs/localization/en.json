@@ -22,7 +22,7 @@
   "Skip physics for dead non-player actors (corpses). The player is never affected.": "Skip physics for dead non-player actors (corpses). The player is never affected.",
   "Limiting active physics NPCs": "Limiting active physics NPCs",
   "Maximum physics NPCs": "Maximum physics NPCs",
-  "Upper bound on simultaneously simulated NPCs (including the player); default 20. With auto-adjust off it's a fixed cap; with it on it's the ceiling and the live cap floats between 3 and this value. NPCs within the always-on distance are exempt from this limit (other simplifications still apply).": "Upper bound on simultaneously simulated NPCs (including the player); default 20. With auto-adjust off it's a fixed cap; with it on it's the ceiling and the live cap floats between 3 and this value. NPCs within the always-on distance are exempt from this limit (other simplifications still apply).",
+  "Upper bound on simultaneously simulated NPCs (including the player). With auto-adjust off it's a fixed cap; with it on it's the ceiling and the live cap floats between 3 and this value. NPCs within the always-on distance are exempt from this limit (other simplifications still apply).": "Upper bound on simultaneously simulated NPCs (including the player). With auto-adjust off it's a fixed cap; with it on it's the ceiling and the live cap floats between 3 and this value. NPCs within the always-on distance are exempt from this limit (other simplifications still apply).",
   "Auto-adjust the max number of physics NPCs": "Auto-adjust the max number of physics NPCs",
   "Dynamically reduce active NPCs to stay within the frame-time budget below.": "Dynamically reduce active NPCs to stay within the frame-time budget below.",
   "Frame-time budget (ms)": "Frame-time budget (ms)",

@@ -213,6 +213,32 @@
         "value": "x64"
       },
       "cacheVariables": {
+        "CMAKE_CXX_FLAGS": "/EHsc /MP /W4 /arch:AVX2",
+        "ENABLE_TRACY": {
+          "type": "BOOL",
+          "value": "ON"
+        },
+        "VCPKG_MANIFEST_FEATURES": {
+          "type": "STRING",
+          "value": "tracy"
+        }
+      },
+      "generator": "Visual Studio 17 2022",
+      "inherits": [
+        "cmake-dev",
+        "vcpkg",
+        "windows-avx2",
+        "skyrim-runtimes"
+      ],
+      "name": "vs2022-windows-avx2-tracy",
+      "toolset": "v143"
+    },
+    {
+      "architecture": {
+        "strategy": "set",
+        "value": "x64"
+      },
+      "cacheVariables": {
         "CMAKE_CXX_FLAGS": "/EHsc /MP /W4 /arch:AVX512"
       },
       "generator": "Visual Studio 17 2022",
@@ -240,9 +266,33 @@
       "configuration": "Release"
     },
     {
+      "name": "avx-release",
+      "displayName": "AVX Release",
+      "configurePreset": "vs2022-windows-avx",
+      "configuration": "Release"
+    },
+    {
+      "name": "noavx-release",
+      "displayName": "No AVX Release",
+      "configurePreset": "vs2022-windows",
+      "configuration": "Release"
+    },
+    {
+      "name": "avx512-release",
+      "displayName": "AVX-512 Release",
+      "configurePreset": "vs2022-windows-avx512",
+      "configuration": "Release"
+    },
+    {
       "name": "windows-ae-1170-release",
       "displayName": "Skyrim AE 1.6.1170 Release",
       "configurePreset": "vs2022-windows-ae-1170",
+      "configuration": "Release"
+    },
+    {
+      "name": "avx2-tracy-release",
+      "displayName": "Release (Tracy)",
+      "configurePreset": "vs2022-windows-avx2-tracy",
       "configuration": "Release"
     }
   ],

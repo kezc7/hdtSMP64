@@ -169,10 +169,11 @@ namespace hdt
 	struct XmlRedundancyInfo
 	{
 		std::vector<TemplateRedundantChildInfo> redundantChildren;
+		std::vector<UnsupportedShapeTemplateInfo> unsupportedShapeTemplates;
 		std::vector<InertBoneInfo> inertBones;
 	};
 
-	// Load xmlPath from disk once and collect both redundancy flavours from the parsed
+	// Load xmlPath from disk once and collect template diagnostics from the parsed
 	// document. The per-element info lets appendXmlViolationsToReport cross-reference SCH
 	// default-value warnings against actual runtime-effective template inheritance — a
 	// warning is suppressed when the tag is not redundant relative to the inherited
@@ -197,6 +198,7 @@ namespace hdt
 		// Pass the source map so warnings on a pattern-bearing file report the author's line, not the
 		// expanded position (matching hdtSCHValidator); it is empty for files that use no patterns.
 		result.redundantChildren = CollectTemplateRedundantChildrenInfo(doc, &src.xml, &src.sourceMap);
+		result.unsupportedShapeTemplates = CollectUnsupportedShapeTemplateInfo(doc, &src.xml, &src.sourceMap);
 		result.inertBones = CollectInertBoneDeclarations(doc, &src.xml, &src.sourceMap);
 		return result;
 	}
@@ -310,6 +312,15 @@ namespace hdt
 				continue;
 
 			emitTemplateRedundantWarning(info);
+		}
+
+		for (const auto& info : redundancyInfo.unsupportedShapeTemplates) {
+			std::string msg = xmlPath + ":" + std::to_string(info.line) + ": " + info.location +
+			                  " - " + info.reason;
+			report.warnings.push_back(msg);
+			report.hasWarnings = true;
+			out << "    [WARNING] " << info.location << " (line " << info.line << "): "
+			    << info.tagName << " - " << info.reason << "\n";
 		}
 
 		// Top-level <bone> declarations the engine skips because an earlier element in this

@@ -15,11 +15,23 @@
         "profile"
       ]
     },
-    "xbyak",
     "tbb",
     "pugixml",
     "rapidjson",
     "doctest",
     "miniz"
-  ]
+  ],
+  "features": {
+    "tracy": {
+      "description": "Tracy profiler instrumentation (off unless ENABLE_TRACY is configured).",
+      "dependencies": [
+        {
+          "name": "tracy",
+          "features": [
+            "on-demand"
+          ]
+        }
+      ]
+    }
+  }
 }

@@ -1,7 +1,9 @@
 #pragma once
+#include "WorldCollisionAPI.h"
 
 #include "hdtConvertNi.h"
 #include "hdtDefaultBBP.h"
+#include "hdtDiscontinuityGuard.h"
 #include "hdtSkinnedMesh/hdtConeTwistConstraint.h"
 #include "hdtSkinnedMesh/hdtGeneric6DofConstraint.h"
 #include "hdtSkinnedMesh/hdtSkinnedMeshSystem.h"
@@ -38,9 +40,38 @@ namespace hdt
 		RE::NiPointer<RE::NiNode> m_oldRoot;
 		bool m_initialized = false;
 		float m_windFactor = 1.f;  // wind factor for the system (i.e., full actor/skeleton) (calculated based off obstructions)
+		std::vector<RE::BSTSmartPointer<Generic6DofConstraint>> m_seatHugConstraints;
 
 		// angular velocity damper
 		btQuaternion m_lastRootRotation;
+
+	protected:
+		// PC root rotation damper (m_resetPc / clampRotations / unclampedResets).
+		virtual float dampRootRotation(float timeStep);
+
+	private:
+		btTransform rootTransform() const;
+		float absorbDiscontinuity(float timeStep);
+		DiscontinuityGuard m_discontinuityGuard;
+		std::vector<DiscontinuityGuard::AnimatedBoneMotion> m_animatedBoneMotion;
+	};
+
+	// Player skeleton: while a mod declares the body camera-driven
+	// (PluginInterface::setPlayerBodyCameraDriven), the damper is replaced by body-local space
+	// simulation - whole-body motion is cancelled out of the rigid bodies and injects no velocity.
+	class PlayerSkyrimSystem final : public SkyrimSystem
+	{
+	public:
+		PlayerSkyrimSystem(RE::NiNode* skeleton);
+
+	protected:
+		float dampRootRotation(float timeStep) override;
+
+	private:
+		RE::NiPointer<RE::NiNode> m_localSpaceRef;
+		btQuaternion m_localSpaceRotation;
+		btVector3 m_localSpacePosition;
+		bool m_localSpaceActive = false;
 	};
 
 	class XMLReader;
@@ -95,7 +126,6 @@ namespace hdt
 			float m_marginMultipler;
 			float m_gravityFactor = 1.0f;
 			float m_windFactor = 1.0f;
-			U32 m_collisionFilter = 0;
 		};
 
 		enum FrameType
@@ -213,6 +243,10 @@ namespace hdt
 		RE::BSTSmartPointer<SkyrimBody> readPerVertexShape(DefaultBBP::NameMap_t meshNameMap);
 		RE::BSTSmartPointer<SkyrimBody> readPerTriangleShape(DefaultBBP::NameMap_t* meshNameMap);
 		RE::BSTSmartPointer<Generic6DofConstraint> readGenericConstraint();
+		// Flobrim fork: constraint from a filled template (body of readGenericConstraint, shared with the seat hug)
+		RE::BSTSmartPointer<Generic6DofConstraint> buildGenericConstraint(SkyrimBone* bodyA, SkyrimBone* bodyB, const GenericConstraintTemplate& cinfo);
+		// Flobrim fork: generic seated hug (hdtSeatHug.cpp); runs in the reference pose, returns constraints added
+		std::uint32_t addSeatHug(const world::HugParams& params, std::string& report);
 		RE::BSTSmartPointer<StiffSpringConstraint> readStiffSpringConstraint();
 		RE::BSTSmartPointer<ConeTwistConstraint> readConeTwistConstraint();
 		RE::BSTSmartPointer<ConstraintGroup> readConstraintGroup();

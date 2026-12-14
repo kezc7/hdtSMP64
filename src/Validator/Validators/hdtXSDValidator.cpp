@@ -139,8 +139,7 @@ namespace hdt
 				return;
 			}
 			int64_t ival = 0;
-			const auto [ptr, ec] = std::from_chars(val.data(), val.data() + val.size(), ival);
-			if (ec != std::errc{} || ptr != val.data() + val.size()) {
+			if (!ParseXmlInt(val, ival)) {
 				ctx.addViolationWithCurrentPath(row, col, where + " has invalid integer value '" + val + "'");
 				return;
 			}
@@ -150,8 +149,7 @@ namespace hdt
 				ctx.addViolationWithCurrentPath(row, col, where + " value " + val + " is above maximum " + std::to_string(tc.maxInclusive));
 		} else if (tc.base == TypeConstraint::Base::Float) {
 			double dval = 0.0;
-			const auto [ptr, ec] = std::from_chars(val.data(), val.data() + val.size(), dval);
-			if (ec != std::errc{} || ptr != val.data() + val.size()) {
+			if (!ParseXmlFloat(val, dval)) {
 				ctx.addViolationWithCurrentPath(row, col, where + " has invalid float value '" + val + "'");
 				return;
 			}

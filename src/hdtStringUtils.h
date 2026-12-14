@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <charconv>
 #include <cctype>
 #include <filesystem>
 #include <string>
@@ -41,6 +42,48 @@ namespace hdt
 			return "";
 		auto end = s.find_last_not_of(" \t\r\n");
 		return s.substr(start, end - start + 1);
+	}
+
+	inline std::string NormalizeXmlFloatText(std::string value)
+	{
+		value = TrimAsciiWhitespace(value);
+		if (const auto comma = value.find(','); comma != std::string::npos)
+			value.replace(comma, 1, ".");
+		return value;
+	}
+
+	template <class T>
+	inline bool ParseXmlFloat(const std::string& value, T& result)
+	{
+		const auto text = NormalizeXmlFloatText(value);
+		const char* begin = text.data();
+		const char* end = begin + text.size();
+		if (begin != end && *begin == '+')
+			++begin;
+		const auto [ptr, ec] = std::from_chars(begin, end, result);
+		return ec == std::errc{} && ptr == end;
+	}
+
+	template <class T>
+	inline bool ParseXmlInt(const std::string& value, T& result)
+	{
+		const auto text = TrimAsciiWhitespace(value);
+		const char* begin = text.data();
+		const char* end = begin + text.size();
+		if (begin != end && *begin == '+')
+			++begin;
+
+		int radix = 10;
+		if (!text.compare(0, 2, "0x")) {
+			radix = 16;
+			begin += 2;
+		} else if (text.length() > 1 && text[0] == '0') {
+			begin += 1;
+			radix = 8;
+		}
+
+		const auto [ptr, ec] = std::from_chars(begin, end, result, radix);
+		return ec == std::errc{} && ptr == end;
 	}
 
 	// ASCII lower-case copy. Name comparisons folded with this mirror the engine's

@@ -688,7 +688,7 @@ namespace
 		section(fa::Bolt, "Limiting active physics NPCs");
 		if (beginRows("simpl.limit")) {
 			if (rowInt("Maximum physics NPCs",
-					"Upper bound on simultaneously simulated NPCs (including the player); default 20. With auto-adjust off it's a fixed cap; with it on it's the ceiling and the live cap floats between 3 and this value. NPCs within the always-on distance are exempt from this limit (other simplifications still apply).",
+					"Upper bound on simultaneously simulated NPCs (including the player). With auto-adjust off it's a fixed cap; with it on it's the ceiling and the live cap floats between 3 and this value. NPCs within the always-on distance are exempt from this limit (other simplifications still apply).",
 					&a->m_maxActiveSkeletons, d.maximumActiveSkeletons, 0, 200))
 				commitReset();
 			if (rowCheck("Auto-adjust the max number of physics NPCs",
@@ -782,6 +782,37 @@ namespace
 					&w->m_unclampedResetAngle, d.unclampedResetAngle, 0.0f, 360.0f, "%.0f"))
 				commitReset();
 			ImGuiMCP::EndDisabled();
+			ImGuiMCP::EndDisabled();
+			endRows();
+		}
+	}
+
+	void DiscontinuityBody()
+	{
+		auto& guard = SkyrimPhysicsWorld::get()->m_discontinuity;
+		const GlobalConfig& d = hdt::shippedDefaults();
+		section(fa::Undo, "Clothing recovery");
+		if (beginRows("perf.discontinuity")) {
+			if (rowCheck("Guard sudden motion",
+					"Carry physics through teleports and restart it after sudden pose changes.",
+					&guard.enabled, d.guardDiscontinuities))
+				commitReset();
+			ImGuiMCP::BeginDisabled(!guard.enabled);
+			if (rowFloat("Teleport speed (units/s)", "Root speed above which physics follows the actor's jump.",
+					&guard.teleportSpeedLimit, d.teleportSpeedLimit, 100.0f, 100000.0f, "%.0f"))
+				commitReset();
+			if (rowFloat("Teleport turn speed (deg/s)", "Root turn speed above which physics rotates with the actor.",
+					&guard.teleportTurnLimit, d.teleportTurnLimit, 100.0f, 100000.0f, "%.0f"))
+				commitReset();
+			if (rowFloat("Pose snap speed (units/s)", "Restart when at least half the animated bones exceed this speed relative to the root.",
+					&guard.poseSnapSpeedLimit, d.poseSnapSpeedLimit, 100.0f, 100000.0f, "%.0f"))
+				commitReset();
+			if (rowFloat("Settling speed (units/s)", "Release newly attached physics after the pose stays below this speed for 0.25 seconds.",
+					&guard.settleSpeedLimit, d.settleSpeedLimit, 1.0f, 100000.0f, "%.0f"))
+				commitReset();
+			if (rowFloat("Settling time limit (seconds)", "Maximum settling hold for actors that keep moving. Zero disables the hold.",
+					&guard.settleTimeLimit, d.settleTimeLimit, 0.0f, 10.0f, "%.2f"))
+				commitReset();
 			ImGuiMCP::EndDisabled();
 			endRows();
 		}
@@ -1576,6 +1607,7 @@ namespace
 	{
 		chrome();
 		PerformanceBody();
+		DiscontinuityBody();
 	}
 	void __stdcall RenderWind()
 	{
@@ -1608,6 +1640,13 @@ namespace hdt::FSMPMenu
 {
 	void Register()
 	{
+		// The header caches this handle when our DLL loads, which is null if SKSEMenuFramework.dll loads after us.
+		menuFramework = GetModuleHandleW(L"SKSEMenuFramework");
+		if (!menuFramework) {
+			logger::critical("FSMP menu: SKSE Menu Framework is not loaded; the in-game menu is disabled");
+			return;
+		}
+
 		hdt::loc::load();  // load the localized strings before we register any translated page name
 
 		SKSEMenuFramework::SetSection("FSMP");

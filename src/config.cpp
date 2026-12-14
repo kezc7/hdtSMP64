@@ -51,7 +51,7 @@ namespace hdt
 		spdlog::set_level(static_cast<spdlog::level::level_enum>(g_logLevel));
 		spdlog::flush_on(static_cast<spdlog::level::level_enum>(g_logLevel));
 
-		Hooks::BipedAnimHooks::BackupNodes = c.backupNodeByName;
+		Hooks::BipedAnimHooks::SetBackupNodes(c.backupNodeByName);
 
 		auto* a = ActorManager::instance();
 		a->m_disableSMPHairWhenWigEquipped = c.disableSMPHairWhenWigEquipped;
@@ -68,6 +68,12 @@ namespace hdt
 		w->m_rotationSpeedLimit = c.rotationSpeedLimit;
 		w->m_unclampedResets = c.unclampedResets;
 		w->m_unclampedResetAngle = c.unclampedResetAngle;
+		w->m_discontinuity.enabled = c.guardDiscontinuities;
+		w->m_discontinuity.teleportSpeedLimit = c.teleportSpeedLimit;
+		w->m_discontinuity.teleportTurnLimit = c.teleportTurnLimit;
+		w->m_discontinuity.poseSnapSpeedLimit = c.poseSnapSpeedLimit;
+		w->m_discontinuity.settleSpeedLimit = c.settleSpeedLimit;
+		w->m_discontinuity.settleTimeLimit = c.settleTimeLimit;
 		w->m_budgetMs = c.budgetMs;
 		w->m_useRealTime = c.useRealTime;
 		w->m_sampleSize = c.sampleSize;
@@ -80,6 +86,7 @@ namespace hdt
 		w->m_windStrength = c.windStrength;
 		w->m_distanceForNoWind = c.distanceForNoWind;
 		w->m_distanceForMaxWind = c.distanceForMaxWind;
+		w->m_traceRequests = c.traceRequests;
 
 		g_validationConfig.modsDir = c.modsDir;
 
@@ -101,7 +108,8 @@ namespace hdt
 		GlobalConfig c;
 
 		c.logLevel = std::clamp(5 - g_logLevel, 0, 5);
-		c.backupNodeByName = Hooks::BipedAnimHooks::BackupNodes;
+		if (auto backupNodes = Hooks::BipedAnimHooks::GetBackupNodes())
+			c.backupNodeByName = *backupNodes;
 
 		auto* a = ActorManager::instance();
 		c.disableSMPHairWhenWigEquipped = a->m_disableSMPHairWhenWigEquipped;
@@ -118,6 +126,12 @@ namespace hdt
 		c.rotationSpeedLimit = w->m_rotationSpeedLimit;
 		c.unclampedResets = w->m_unclampedResets;
 		c.unclampedResetAngle = w->m_unclampedResetAngle;
+		c.guardDiscontinuities = w->m_discontinuity.enabled;
+		c.teleportSpeedLimit = w->m_discontinuity.teleportSpeedLimit;
+		c.teleportTurnLimit = w->m_discontinuity.teleportTurnLimit;
+		c.poseSnapSpeedLimit = w->m_discontinuity.poseSnapSpeedLimit;
+		c.settleSpeedLimit = w->m_discontinuity.settleSpeedLimit;
+		c.settleTimeLimit = w->m_discontinuity.settleTimeLimit;
 		c.budgetMs = w->m_budgetMs;
 		c.useRealTime = w->m_useRealTime;
 		c.sampleSize = w->m_sampleSize;
@@ -129,6 +143,7 @@ namespace hdt
 		c.windStrength = w->m_windStrength;
 		c.distanceForNoWind = w->m_distanceForNoWind;
 		c.distanceForMaxWind = w->m_distanceForMaxWind;
+		c.traceRequests = w->m_traceRequests;
 
 		c.modsDir = g_validationConfig.modsDir;
 		c.locale = g_locale;
@@ -207,7 +222,8 @@ namespace hdt
 
 		LOG("smp.logLevel", 5 - g_logLevel);
 
-		for (auto& item : Hooks::BipedAnimHooks::BackupNodes)
+		if (auto backupNodes = Hooks::BipedAnimHooks::GetBackupNodes())
+		for (auto& item : *backupNodes)
 			logger::debug("config: smp.backupNodeByName += {}", item);
 
 		LOG("smp.disableSMPHairWhenWigEquipped", a->m_disableSMPHairWhenWigEquipped);
@@ -216,7 +232,13 @@ namespace hdt
 		LOG("smp.rotationSpeedLimit", w->m_rotationSpeedLimit);
 		LOG("smp.unclampedResets", w->m_unclampedResets);
 		LOG("smp.unclampedResetAngle", w->m_unclampedResetAngle);
-		LOG("smp.budgetMS", w->m_budgetMs);
+		LOG("smp.guardDiscontinuities", w->m_discontinuity.enabled);
+		LOG("smp.teleportSpeedLimit", w->m_discontinuity.teleportSpeedLimit);
+		LOG("smp.teleportTurnLimit", w->m_discontinuity.teleportTurnLimit);
+		LOG("smp.poseSnapSpeedLimit", w->m_discontinuity.poseSnapSpeedLimit);
+		LOG("smp.settleSpeedLimit", w->m_discontinuity.settleSpeedLimit);
+		LOG("smp.settleTimeLimit", w->m_discontinuity.settleTimeLimit);
+		LOG("smp.budgetMs", w->m_budgetMs);
 		LOG("smp.useRealTime", w->m_useRealTime);
 		LOG("smp.minCullingDistance", a->m_minCullingDistance);
 		LOG("smp.maximumActiveSkeletons", a->m_maxActiveSkeletons);
@@ -225,6 +247,7 @@ namespace hdt
 		LOG("smp.disable1stPersonViewPhysics", a->m_disable1stPersonViewPhysics);
 		LOG("smp.skipDeadActors", a->m_skipDeadActors);
 		LOG("smp.minScreenSizePercent", a->m_minScreenSizePercent);
+		LOG("smp.traceRequests", w->m_traceRequests);
 #undef LOG
 	}
 }
