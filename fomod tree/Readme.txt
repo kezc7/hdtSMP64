@@ -16,5 +16,5 @@ SKSEMenuFrameworkLicense.txt. The framework's SDK exposes Dear ImGui by Omar
 Cornut, under the MIT license, provided in the file DearImGuiLicense.txt.
 
 The monospace font shipped for the config menu's output panels (FSMPMono.ttf, in
-SKSE/Plugins/Fonts) is Roboto Mono by Google, under the Apache License 2.0; its
+SKSE/Plugins/Fonts) is Roboto Mono under the SIL Open Font License 1.1. Its
 license is beside the font, in FSMPMono.LICENSE.txt.

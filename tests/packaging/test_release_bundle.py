@@ -62,6 +62,15 @@ class BundleTests(unittest.TestCase):
             if file.parent.name == "localization":
                 self.assertFalse(data.keys() - template.keys(), file.name)
 
+    def test_font_and_notice(self):
+        fonts = bundle.ROOT / "configs/fonts"
+        data = (fonts / "FSMPMono.ttf").read_bytes()
+        self.assertEqual(bundle.sha256(data), "af0bff7599c3df3831755c16e39b3c496df74b8c8d8a1161b14dc8461be17cb4")
+        self.assertIn("SIL Open Font License".encode("utf-16-be"), data)
+        notice = (fonts / "FSMPMono.LICENSE.txt").read_text(encoding="utf-8")
+        self.assertIn("Copyright 2015 The Roboto Mono Project Authors", notice)
+        self.assertIn("SIL OPEN FONT LICENSE Version 1.1", notice)
+
     def test_workflow(self):
         workflow = (bundle.ROOT / ".github/workflows/build.yml").read_text()
         options = re.findall(r"option\((BUILD_[A-Z_]+_TESTS)", (bundle.ROOT / "CMakeLists.txt").read_text())
