@@ -7,6 +7,7 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import shutil
+import struct
 import subprocess
 import tarfile
 import xml.etree.ElementTree as ET
@@ -30,7 +31,8 @@ DOCS = (
     "PROVENANCE.md", "THIRD_PARTY_NOTICES.md", "BUILD_VERIFICATION.md",
     "COMPATIBILITY.md", "SUPPORT.md", "KNOWN_ISSUES.md", "COMPLIANCE.md",
     "SECURITY.md", "TESTING.md", "VERSION", "docs/seat-collision.md",
-    "docs/clothing-recovery.md",
+    "docs/clothing-recovery.md", "docs/build-windows.md", "CONTRIBUTING.md", "UPSTREAM.md",
+    "cmake/ports/bullet3/README.md",
 )
 NOTICE_FILES = {
     "Settle.txt": "plugins/settle/LICENSE",
@@ -101,6 +103,26 @@ def scan_paths(name, data):
         raise ValueError(f"Private build path detected in {name}")
 
 
+def verify_symbols(dll, pdb, filename):
+    # The PDB info stream starts with the version, signature, age and GUID.
+    if not pdb.startswith(b"Microsoft C/C++ MSF 7.00"):
+        raise ValueError(f"Invalid MSF header: {filename}")
+    page, _, _, size, _, index = struct.unpack_from("<6I", pdb, 32)
+    if page not in (512, 1024, 2048, 4096, 8192, 16384, 32768) or size > len(pdb):
+        raise ValueError(f"Invalid stream directory: {filename}")
+    count = (size + page - 1) // page
+    pages = struct.unpack_from(f"<{count}I", pdb, index * page)
+    directory = b"".join(pdb[p * page:(p + 1) * page] for p in pages)
+    streams, first, second = struct.unpack_from("<III", directory)
+    if streams < 2 or second < 28 or second > len(pdb):
+        raise ValueError(f"Missing PDB info: {filename}")
+    skip = 0 if first == 0xffffffff else (first + page - 1) // page
+    block = struct.unpack_from("<I", directory, (1 + streams + skip) * 4)[0]
+    age, guid = struct.unpack_from("<4s16s", pdb, block * page + 8)
+    if b"RSDS" + guid + age + filename.encode("ascii") + b"\x00" not in dll:
+        raise ValueError(f"Symbol identity or filename mismatch: {filename}")
+
+
 def collect(build, variant, target):
     triplet, arch = VARIANTS[variant]
     cache = cache_values(build / "CMakeCache.txt")
@@ -129,6 +151,9 @@ def collect(build, variant, target):
         if os.environ.get("CI") == "true":
             scan_paths(name, source.read_bytes())
         shutil.copyfile(source, target / name)
+    for plugin in ("hdtsmp64", "Settle"):
+        verify_symbols((target / f"{plugin}.dll").read_bytes(),
+                       (target / f"{plugin}.pdb").read_bytes(), f"{plugin}.pdb")
     installed = Path(cache["VCPKG_INSTALLED_DIR"])
     ports = target / "ports"
     ports.mkdir()
@@ -231,7 +256,7 @@ def source_files(paths):
         if directory.endswith("/openvr"):
             include = ["headers", "lib/win64/openvr_api.lib", "src", "LICENSE", "CMakeLists.txt"]
         elif directory == "extern/CommonLibSSE":
-            include = ["CMakeLists.txt", "cmake", "include", "res", "src", "licenses",
+            include = ["CMakeLists.txt", ".clang-format", "cmake", "include", "res", "src", "licenses",
                        "COPYING", "EXCEPTIONS.md", "README.md", "vcpkg.json", "CommonLibSSE.natvis"]
         elif directory == "extern/nifly":
             include = ["CMakeLists.txt", "cmake", "external", "include", "src", "LICENSE", "README.md"]
@@ -249,6 +274,7 @@ def source_files(paths):
                 with tree.extractfile(entry) as source:
                     files[name] = source.read()
     for name in ("CMakeLists.txt", "src/main.cpp", "plugins/settle/main.cpp",
+                 "extern/CommonLibSSE/.clang-format", "extern/CommonLibSSE/CommonLibSSE.natvis",
                  "extern/CommonLibSSE/include/REL/Relocation.h", "extern/nifly/include/NifFile.hpp",
                  "extern/CommonLibSSE/extern/openvr/lib/win64/openvr_api.lib"):
         if not files.get(name):

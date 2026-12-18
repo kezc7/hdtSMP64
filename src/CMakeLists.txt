@@ -220,7 +220,7 @@ if("${CMAKE_CXX_COMPILER_ID}" STREQUAL "MSVC")
 				"$<$<CONFIG:DEBUG>:/analyze;/analyze:external->" # Static analysis in Debug only; skip external headers
 				"$<$<OR:$<CONFIG:RELEASE>,$<CONFIG:PROFILE>>:/Zc:inline;/JMC-;/Ob3>")
 
-	target_link_options("${PROJECT_NAME}" PRIVATE "/PDBALTPATH:%_PDB%" "$<$<CONFIG:DEBUG>:/INCREMENTAL;/OPT:NOREF;/OPT:NOICF>"
+	target_link_options("${PROJECT_NAME}" PRIVATE "/PDBALTPATH:hdtsmp64.pdb" "$<$<CONFIG:DEBUG>:/INCREMENTAL;/OPT:NOREF;/OPT:NOICF>"
 						"$<$<OR:$<CONFIG:RELEASE>,$<CONFIG:PROFILE>>:/INCREMENTAL:NO;/OPT:REF;/OPT:ICF;/DEBUG:FULL>")
 endif()
 

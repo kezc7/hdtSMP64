@@ -48,6 +48,20 @@ class BundleTests(unittest.TestCase):
         with TemporaryDirectory() as tmp, self.assertRaisesRegex(ValueError, "duplicate"):
             bundle.write_zip(Path(tmp) / "files.zip", {"Settle.dll": b"a", "settle.dll": b"b"})
 
+    def test_symbol_identity(self):
+        import struct
+        pdb = bytearray(4 * 512)
+        pdb[:24] = b"Microsoft C/C++ MSF 7.00"
+        struct.pack_into("<6I", pdb, 32, 512, 0, 4, 16, 0, 1)
+        struct.pack_into("<I", pdb, 512, 2)
+        struct.pack_into("<4I", pdb, 1024, 2, 0, 28, 3)
+        struct.pack_into("<I16s", pdb, 1536 + 8, 2, b"x" * 16)
+        dll = b"RSDS" + b"x" * 16 + struct.pack("<I", 2) + b"Settle.pdb\0"
+        bundle.verify_symbols(dll, pdb, "Settle.pdb")
+        for bad in (dll.replace(b"Settle", b"%%%Settle"), dll.replace(b"xxx", b"yyy")):
+            with self.assertRaisesRegex(ValueError, "identity"):
+                bundle.verify_symbols(bad, pdb, "Settle.pdb")
+
     def test_path_scan(self):
         for encoding in ("ascii", "utf-16-le"):
             with self.assertRaises(ValueError):
