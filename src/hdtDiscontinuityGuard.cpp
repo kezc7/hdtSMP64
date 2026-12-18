@@ -1,3 +1,4 @@
+// Adapted from Zorkanne33 / YoucefNabil's Discontinuity Guard in November 2026.
 #include "hdtDiscontinuityGuard.h"
 
 #include <algorithm>

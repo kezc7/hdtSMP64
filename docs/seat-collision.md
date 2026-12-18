@@ -1,6 +1,8 @@
 # Seat collision and seated cloth
 
-This fork includes Settle 1.0.3 by Robert / Flob26: furniture collision for SMP cloth, seated thigh/calf constraints for short skirts, an optional settle lock, per-outfit parameter overrides, and seated physics-file swaps. The clothing discontinuity guard and existing fixes remain enabled.
+FSMP Community Edition includes Settle by Robert / Flob26. The companion provides furniture collision for SMP cloth, thigh and calf constraints for seated short skirts, an optional settle lock, outfit overrides and seated physics-file swaps.
+
+The imported source declares Settle 1.0.3. This fork builds its companion as 1.0.4 because it includes the local fix for SKSE's save-load result handling. See [provenance](../PROVENANCE.md) for the source revisions.
 
 The implementation is adapted from [Settle](https://github.com/Flob26/Settle/tree/707a920db5428a2a49c614c722f91f8441100223) (`707a920`) and its [FSMP changes](https://github.com/Flob26/Settle-hdtSMP64/commit/c0d6cd3e60451938982447dacf154512624a7df6) (`c0d6cd3`). See the [Nexus page](https://www.nexusmods.com/skyrimspecialedition/mods/199431) for the original mod. Both projects use GPL-3.0; the companion plugin's license is included in `plugins/settle/LICENSE`.
 

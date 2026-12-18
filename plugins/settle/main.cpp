@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Settle - Copyright (C) 2026 Robert. This program comes with ABSOLUTELY NO WARRANTY; see LICENSE.
+// Modified for FSMP Community Edition in November 2026. See PROVENANCE.md.
 // Seat collision and seated cloth controls for FSMP.
 
 #include "hdtWorldCollisionValidation.h"

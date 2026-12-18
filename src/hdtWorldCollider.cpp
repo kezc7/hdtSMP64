@@ -1,3 +1,4 @@
+// Adapted from Robert / Flob26's Settle integration in November 2026.
 #include "hdtWorldCollider.h"
 #include "hdtWorldCollisionValidation.h"
 

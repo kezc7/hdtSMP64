@@ -1,3 +1,4 @@
+// Adapted from Robert / Flob26's Settle integration in November 2026.
 #include "hdtSeatHug.h"
 #include "hdtWorldCollisionValidation.h"
 
