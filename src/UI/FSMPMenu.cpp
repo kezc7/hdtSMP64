@@ -1439,9 +1439,12 @@ namespace
 		if (ld.empty())
 			return;
 		const auto zip = newestBundleZip();
-		if (!zip.empty()) {
+		wchar_t windows[MAX_PATH]{};
+		const auto length = GetWindowsDirectoryW(windows, MAX_PATH);
+		if (!zip.empty() && length > 0 && length < MAX_PATH) {
+			const auto explorer = std::filesystem::path(windows) / L"explorer.exe";
 			const std::wstring args = L"/select,\"" + zip.wstring() + L"\"";
-			ShellExecuteW(nullptr, L"open", L"explorer.exe", args.c_str(), nullptr, SW_SHOWNORMAL);
+			ShellExecuteW(nullptr, L"open", explorer.c_str(), args.c_str(), nullptr, SW_SHOWNORMAL);
 		} else {
 			ShellExecuteW(nullptr, L"open", ld.wstring().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 		}
