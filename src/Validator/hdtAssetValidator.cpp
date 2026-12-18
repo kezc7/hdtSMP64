@@ -900,7 +900,7 @@ namespace hdt
 				// through the VFS so they always get the highest-priority version.
 				std::unordered_set<std::string> seen;
 				for (size_t j = 0; j < scanTasks.size(); ++j) {
-					// Prefix = "c:/Modlists/JOJ/mods/<ModName>/" (forward slashes, trailing /)
+					// The mod directory prefix uses forward slashes and ends in a slash.
 					std::string prefix = PathToUtf8(scanTasks[j]);
 					if (!prefix.empty() && prefix.back() != '/')
 						prefix += '/';

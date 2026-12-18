@@ -58,16 +58,16 @@ out/build/vs2022-windows-ae-1170/plugins/SKSE/Plugins/hdtsmp64.dll
 out/build/vs2022-windows-ae-1170/plugins/SKSE/Plugins/hdtsmp64.pdb
 ```
 
-The `plugins/SKSE/Plugins/` copy is the deployment-shaped output used by the CI artifact. `CompiledPluginsPath` defaults to this build-local directory, so no extra shell variable is required. It can still be overridden for a local game installation or CI.
+The optional `plugins/SKSE/Plugins/` copy is for local testing. CI disables this copy and collects files directly from the Release directories.
 
 The same build also produces `plugins/settle/Release/Settle.dll` and its PDB. The companion shares the selected runtime libraries and CPU variant with FSMP; its furniture handling is inactive in VR. `cmake --install` includes both plugins and Settle's INI/example files.
 
 ## Tests
 
-The normal CI configuration builds four standalone test suites, including the clothing discontinuity guard. To enable them locally, configure with:
+CI builds six standalone suites. To run them locally, use these commands.
 
 ```powershell
-cmake --preset vs2022-windows-ae-1170 -DBUILD_VALIDATOR_TESTS=ON -DBUILD_PATTERN_TESTS=ON -DBUILD_CONFIG_TESTS=ON -DBUILD_PHYSICS_TESTS=ON
+cmake --preset vs2022-windows-ae-1170 -DBUILD_VALIDATOR_TESTS=ON -DBUILD_PATTERN_TESTS=ON -DBUILD_CONFIG_TESTS=ON -DBUILD_PHYSICS_TESTS=ON -DBUILD_OWNER_TESTS=ON -DBUILD_TRACE_TESTS=ON
 cmake --build --preset windows-ae-1170-release
 ctest --test-dir out/build/vs2022-windows-ae-1170 -C Release --output-on-failure
 ```
@@ -86,10 +86,11 @@ The multi-runtime presets build SE, AE and VR support into each DLL. Configure `
 
 Run CTest with `-C Release` for each variant supported by the host CPU. Build AVX-512 tests but do not run them on a host without AVX-512 support.
 
-After all four builds succeed:
+For packaging, use a clean checkout and add `"-DPROJECT_BUILD_INFO=$(git rev-parse HEAD)" -DCOPY_OUTPUT=OFF` to each configure command. Rebuild all variants at that revision. Run these checks with Python 3.10 or later.
 
 ```powershell
+python -B -m unittest discover -s tests/packaging
 .\scripts\package-mo2.ps1
 ```
 
-The script writes an MO2 FOMOD ZIP and the matching source ZIP under `out/packages/`. The installer selects exactly one CPU variant and includes its PDB, shipped configuration, presets, menu assets and licenses. It is an overlay for the base FSMP installation, not a replacement for its scripts and physics assets. See [clothing-recovery.md](clothing-recovery.md) for installation and runtime checks.
+The local wrapper writes two LOCAL-prefixed ZIPs, a manifest and build records under `out/packages/`. These files may contain machine paths. Keep them private. See [build verification](../BUILD_VERIFICATION.md) for the hosted workflow and [installation](../README.md) for the base dependency.

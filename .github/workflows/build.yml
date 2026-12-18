@@ -105,7 +105,7 @@ jobs:
           path: out/evidence
           pattern: build-*
       - name: Test archive checks
-        run: python3 -m unittest discover -s tests/release
+        run: python3 -m unittest discover -s tests/packaging
       - name: Build and verify candidate archives
         id: assemble
         run: python3 scripts/release_bundle.py assemble --inputs out/evidence --output out/candidate
