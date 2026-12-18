@@ -1,4 +1,4 @@
-Faster HDT-SMP' authors are listed in the Fomod last page, the Thanks.
+FSMP Community Edition is an unofficial fork maintained by KezC7. See CREDITS.md for the original installer credits. Install after Faster HDT-SMP.
 
 Faster HDT-SMP's mod page:
 https://www.nexusmods.com/skyrimspecialedition/mods/57339

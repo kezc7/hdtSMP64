@@ -159,11 +159,11 @@ configure_file("${ROOT_DIR}/cmake/Plugin.h.in" "${VERSION_HEADER}" @ONLY)
 
 source_group("src" FILES "${VERSION_HEADER}")
 
-# ProductVersion text: a beta or dev build names itself ("4.3.0-beta.2"), a release keeps "4.3.0.0".
+# Keep the SKSE version separate from the edition and source revision.
 if(NOT "${PROJECT_BUILD_INFO}" STREQUAL "")
-	set(PRODUCT_VERSION_TEXT "${PROJECT_VERSION}-${PROJECT_BUILD_INFO}")
+	set(PRODUCT_VERSION_TEXT "${EDITION_VERSION}+${PROJECT_BUILD_INFO}")
 else()
-	set(PRODUCT_VERSION_TEXT "${PROJECT_VERSION}.0")
+	set(PRODUCT_VERSION_TEXT "${EDITION_VERSION}")
 endif()
 
 configure_file("${ROOT_DIR}/cmake/version.rc.in" "${CMAKE_CURRENT_BINARY_DIR}/version.rc" @ONLY)
@@ -220,7 +220,7 @@ if("${CMAKE_CXX_COMPILER_ID}" STREQUAL "MSVC")
 				"$<$<CONFIG:DEBUG>:/analyze;/analyze:external->" # Static analysis in Debug only; skip external headers
 				"$<$<OR:$<CONFIG:RELEASE>,$<CONFIG:PROFILE>>:/Zc:inline;/JMC-;/Ob3>")
 
-	target_link_options("${PROJECT_NAME}" PRIVATE "$<$<CONFIG:DEBUG>:/INCREMENTAL;/OPT:NOREF;/OPT:NOICF>"
+	target_link_options("${PROJECT_NAME}" PRIVATE "/PDBALTPATH:%_PDB%" "$<$<CONFIG:DEBUG>:/INCREMENTAL;/OPT:NOREF;/OPT:NOICF>"
 						"$<$<OR:$<CONFIG:RELEASE>,$<CONFIG:PROFILE>>:/INCREMENTAL:NO;/OPT:REF;/OPT:ICF;/DEBUG:FULL>")
 endif()
 
@@ -360,11 +360,6 @@ install(
 # dev build only refreshes the DLL/PDB, so it never overwrites a configs.json the user has tuned in-game.
 install(
 	FILES "${ROOT_DIR}/configs/configs.json"
-	DESTINATION "SKSE/Plugins/hdtSkinnedMeshConfigs"
-	COMPONENT "main")
-# The FSMP logo shown in the in-game menu's status header (loaded at runtime via SKSEMenuFramework::LoadTexture).
-install(
-	FILES "${ROOT_DIR}/configs/FSMP.dds"
 	DESTINATION "SKSE/Plugins/hdtSkinnedMeshConfigs"
 	COMPONENT "main")
 install(

@@ -784,9 +784,9 @@ extern "C" DLLEXPORT bool SKSEAPI SKSEPlugin_Load(const SKSE::LoadInterface* a_s
 	static hdt::EventDebugLogger eventDebugLogger;
 
 	if constexpr (Plugin::BUILD_INFO.empty()) {
-		logger::critical("{} v{} ({})"sv, Plugin::NAME, Plugin::VERSION.string(), Plugin::AVX_VARIANT);
+		logger::critical("{} v{} ({})"sv, Plugin::EDITION_NAME, Plugin::EDITION_VERSION, Plugin::AVX_VARIANT);
 	} else {
-		logger::critical("{} v{}-{} ({})"sv, Plugin::NAME, Plugin::VERSION.string(), Plugin::BUILD_INFO, Plugin::AVX_VARIANT);
+		logger::critical("{} v{}+{} ({})"sv, Plugin::EDITION_NAME, Plugin::EDITION_VERSION, Plugin::BUILD_INFO, Plugin::AVX_VARIANT);
 	}
 
 	hdt::loadConfig();

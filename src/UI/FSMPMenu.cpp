@@ -39,7 +39,7 @@
 // through the same path as `smp reset`.
 //
 // Navigation is one left-pane section item per page under the "FSMP" section; Home is the first item (the
-// landing page): big logo, version, description, web links. The framework bakes an item's label into
+// landing page): version, notices and web links. The framework bakes an item's label into
 // its path at registration and offers no rename, so the left-pane labels re-translate on the next game launch;
 // everything inside a page goes through tr() each frame and switches language live.
 //
@@ -379,8 +379,8 @@ namespace
 		tip("The menu language. 'Auto' follows Skyrim's own language.");
 	}
 
-	// The status header drawn atop every page: the master pill and the language picker (the brand --- logo,
-	// name, version --- lives on the Home page only). Applies last frame's widest measured label to the label
+	// The status header holds the master toggle and language picker.
+	// Applies last frame's widest measured label to the label
 	// columns and starts a fresh measurement, and resets the filter scope (a page that has no search box
 	// stays unfiltered).
 	void fontSizeButtons(const char* id, float* scale);  // defined with the Output panel below; used by chrome
@@ -1240,8 +1240,6 @@ namespace
 		ImGuiMCP::TextColored(color, "%s", text);
 	}
 
-	// The Home landing page (the one shown when clicking "FSMP" in the framework's menu): the brand front and
-	// centre --- a big logo, the name + version, the one-line description --- then the web links.
 	// ---- Bug-report bundle (Home page) ------------------------------------------------------------------
 	// A one-click "zip up what a bug report needs" helper: always the current hdtSMP64.log and the config
 	// (configs.json + userConfigs.json), optionally a fresh gear/errors-only validation report and the most
@@ -1503,33 +1501,21 @@ namespace
 
 	void HomeBody()
 	{
-		static ImGuiMCP::ImTextureID logo =
-			SKSEMenuFramework::LoadTexture("Data/SKSE/Plugins/hdtSkinnedMeshConfigs/FSMP.dds");
-
 		ImGuiMCP::NewLine();
-		if (logo) {
-			// The logo spans half the page width, keeping the source image's 768x444 aspect ratio, centred.
-			ImGuiMCP::ImVec2 avail{};
-			ImGuiMCP::GetContentRegionAvail(&avail);
-			const float logoW = avail.x * 0.5f;
-			const float logoH = logoW * 444.0f / 768.0f;
-			ImGuiMCP::SetCursorPosX(ImGuiMCP::GetCursorPosX() + std::max(0.0f, (avail.x - logoW) * 0.5f));
-			ImGuiMCP::Image(logo, ImGuiMCP::ImVec2{ logoW, logoH });
-		}
 		const std::string title =
-			"Faster HDT-SMP  v" + Plugin::VERSION.string() + " (" + std::string(Plugin::AVX_VARIANT) + ")";
+			fmt::format("{}  v{} ({})", Plugin::EDITION_NAME, Plugin::EDITION_VERSION, Plugin::AVX_VARIANT);
 		centeredText(ImGuiMCP::ImVec4{ 1.0f, 1.0f, 1.0f, 1.0f }, title.c_str());
-		centeredText(kDim, tr("In-game configuration menu for Faster HDT-SMP."));
+		centeredText(kDim, "Unofficial fork maintained by KezC7. Copyright (c) FSMP and contributing authors.");
+		centeredText(kDim, "No warranty. You may redistribute under GPL v3. See LICENSE and EXCEPTIONS.");
 
 		ImGuiMCP::NewLine();
 		ImGuiMCP::Separator();
 		if (linkButton("Documentation"))
-			ShellExecuteA(nullptr, "open", "https://github.com/DaymareOn/hdtSMP64/wiki", nullptr, nullptr, SW_SHOWNORMAL);
-		if (linkButton("Nexus page"))
-			ShellExecuteA(nullptr, "open", "https://www.nexusmods.com/skyrimspecialedition/mods/57339", nullptr, nullptr, SW_SHOWNORMAL);
+			ShellExecuteA(nullptr, "open", "https://github.com/kezc7/hdtSMP64#readme", nullptr, nullptr, SW_SHOWNORMAL);
 		if (linkButton("Report a bug"))
-			ShellExecuteA(nullptr, "open", "https://github.com/DaymareOn/hdtSMP64/issues", nullptr, nullptr, SW_SHOWNORMAL);
+			ShellExecuteA(nullptr, "open", "https://github.com/kezc7/hdtSMP64/issues", nullptr, nullptr, SW_SHOWNORMAL);
 
+		ImGuiMCP::TextWrapped("Check logs for names, paths and other private information before sharing a report.");
 		bugReportSection();
 	}
 

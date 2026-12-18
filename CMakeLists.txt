@@ -6,6 +6,17 @@ project(
 	LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+set(EDITION_NAME "FSMP Community Edition")
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" EDITION_VERSION LIMIT_COUNT 1)
+
+# CommonLib's first declaration wins. Pin the decoder source without modifying the submodule.
+include(FetchContent)
+FetchContent_Declare(
+	hde64
+	GIT_REPOSITORY https://github.com/TsudaKageyu/minhook.git
+	GIT_TAG c3fcafdc10146beb5919319d0683e44e3c30d537
+	SOURCE_SUBDIR src/hde)
+
 # Pre-release build identifier (e.g. "dev-abc1234"). Empty for production builds.
 set(PROJECT_BUILD_INFO
 	""
