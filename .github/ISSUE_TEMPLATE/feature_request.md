@@ -1,19 +1,15 @@
 ---
 name: Feature request
-about: Suggest an idea for this project
-title: ""
-labels: ""
-assignees: ""
+about: Explain the use case, current workaround, desired outcome and compatibility constraints.
+title: "[Feature request] "
 ---
 
-**Is your feature request related to a problem? Please describe.**
-A clear and concise description of what the problem is. Ex. I'm always frustrated when [...]
+Explain the use case, current workaround, desired outcome and compatibility constraints.
 
-**Describe the solution you'd like**
-A clear and concise description of what you want to happen.
+### Environment
 
-**Describe alternatives you've considered**
-A clear and concise description of any alternative solutions or features you've considered.
+Edition version, commit, CPU option, game version and store, SKSE, Address Library, base FSMP and relevant mods.
 
-**Additional context**
-Add any other context or screenshots about the feature request here.
+### Evidence
+
+Include a minimal example or comparison where possible. Remove personal details and local paths. See SECURITY.md for sensitive reports.
